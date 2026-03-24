@@ -238,6 +238,64 @@ TEST_F(UpdateAttempterAndroidTest, ReportMetricsForBytesDownloaded) {
       0, metrics_utils::GetPersistedValue(kPrefsTotalBytesDownloaded, &prefs_));
 }
 
+TEST_F(UpdateAttempterAndroidTest,
+       AllocateSpaceForPayloadSameUpdateNeedReboot) {
+  boot_control_.SetCurrentSlot(0);
+  boot_control_.SetActiveBootSlot(1);
+  prefs_.SetString(kPrefsUpdateCheckResponseHash, "some-hash");
+
+  std::vector<std::string> headers = {std::string(kPayloadPropertyFileHash) +
+                                      "=some-hash"};
+
+  Error error;
+  // This will still fail later because metadata is invalid, but it shouldn't
+  // fail with "Current slot does not match active boot slot".
+  update_attempter_android_.AllocateSpaceForPayload("", headers, &error);
+
+  ASSERT_NE(
+      error.message,
+      "Current slot does not match active boot slot. "
+      "Please call resetStatus() to reset the update state before allocating "
+      "space.");
+}
+
+TEST_F(UpdateAttempterAndroidTest,
+       AllocateSpaceForPayloadDifferentUpdateNeedReboot) {
+  boot_control_.SetCurrentSlot(0);
+  boot_control_.SetActiveBootSlot(1);
+  prefs_.SetString(kPrefsUpdateCheckResponseHash, "some-hash");
+
+  std::vector<std::string> headers = {std::string(kPayloadPropertyFileHash) +
+                                      "=different-hash"};
+
+  Error error;
+  update_attempter_android_.AllocateSpaceForPayload("", headers, &error);
+
+  ASSERT_EQ(
+      error.message,
+      "Current slot does not match active boot slot. "
+      "Please call resetStatus() to reset the update state before allocating "
+      "space.");
+}
+
+TEST_F(UpdateAttempterAndroidTest, AllocateSpaceForPayloadEmptyHashNeedReboot) {
+  boot_control_.SetCurrentSlot(0);
+  boot_control_.SetActiveBootSlot(1);
+  prefs_.SetString(kPrefsUpdateCheckResponseHash, "");
+
+  std::vector<std::string> headers = {std::string(kPayloadPropertyFileHash) +
+                                      "="};
+
+  Error error;
+  update_attempter_android_.AllocateSpaceForPayload("", headers, &error);
+
+  ASSERT_EQ(
+      error.message,
+      "Current slot does not match active boot slot. "
+      "Please call resetStatus() to reset the update state before allocating "
+      "space.");
+}
+
 }  // namespace
 
 }  // namespace chromeos_update_engine
