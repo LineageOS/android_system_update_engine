@@ -16,6 +16,9 @@
 
 #include "update_engine/payload_generator/erofs_filesystem.h"
 
+// clang emits an error when c++23 is used and code uses `typeof`
+#define typeof decltype
+
 #include <endian.h>
 #include <fcntl.h>
 #include <time.h>
