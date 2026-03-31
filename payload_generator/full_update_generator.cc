@@ -19,14 +19,15 @@
 #include <fcntl.h>
 
 #include <algorithm>
+#include <vector>
 
 #include <base/format_macros.h>
 #include <android-base/stringprintf.h>
 #include <base/synchronization/lock.h>
-#include <base/threading/simple_thread.h>
 #include <brillo/secure_blob.h>
 
 #include "update_engine/common/utils.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 #include "update_engine/payload_generator/delta_diff_utils.h"
 
 using std::vector;
@@ -37,81 +38,30 @@ namespace {
 
 const size_t kDefaultFullChunkSize = 1024 * 1024;  // 1 MiB
 
-// This class encapsulates a full update chunk processing thread work. The
-// processor reads a chunk of data from the input file descriptor and compresses
-// it. The processor will destroy itself when the work is done.
-class ChunkProcessor : public base::DelegateSimpleThread::Delegate {
- public:
-  // Read a chunk of |size| bytes from |fd| starting at offset |offset|.
-  ChunkProcessor(const PayloadVersion& version,
-                 int fd,
-                 off64_t offset,
-                 size_t size,
-                 BlobFileWriter* blob_file,
-                 AnnotatedOperation* aop,
-                 bool enable_replace_zstd,
-                 bool disable_replace_compression)
-      : version_(version),
-        fd_(fd),
-        offset_(offset),
-        size_(size),
-        blob_file_(blob_file),
-        aop_(aop),
-        enable_replace_zstd_(enable_replace_zstd),
-        disable_replace_compression_(disable_replace_compression) {}
-  // We use a default move constructor since all the data members are POD types.
-  ChunkProcessor(ChunkProcessor&&) = default;
-  ~ChunkProcessor() override = default;
-
-  // Overrides DelegateSimpleThread::Delegate.
-  // Run() handles the read from |fd| in a thread-safe way, and stores the
-  // new operation to generate the region starting at |offset| of size |size|
-  // in the output operation |aop|. The associated blob data is stored in
-  // |blob_fd| and |blob_file_size| is updated.
-  void Run() override;
-
- private:
-  bool ProcessChunk();
-
-  // Work parameters.
-  const PayloadVersion& version_;
-  int fd_;
-  off64_t offset_;
-  size_t size_;
-  BlobFileWriter* blob_file_;
-  AnnotatedOperation* aop_;
-  bool enable_replace_zstd_;
-  bool disable_replace_compression_;
-
-  DISALLOW_COPY_AND_ASSIGN(ChunkProcessor);
-};
-
-void ChunkProcessor::Run() {
-  if (!ProcessChunk()) {
-    LOG(ERROR) << "Error processing region at " << offset_ << " of size "
-               << size_;
-  }
-}
-
-bool ChunkProcessor::ProcessChunk() {
-  brillo::Blob buffer_in_(size_);
+bool ProcessChunk(const PayloadGenerationConfig& config,
+                  int fd,
+                  size_t offset,
+                  size_t size,
+                  BlobFileWriter* blob_file,
+                  AnnotatedOperation* aop) {
+  brillo::Blob buffer_in_(size);
   brillo::Blob op_blob;
   ssize_t bytes_read = -1;
   TEST_AND_RETURN_FALSE(utils::PReadAll(
-      fd_, buffer_in_.data(), buffer_in_.size(), offset_, &bytes_read));
-  TEST_AND_RETURN_FALSE(bytes_read == static_cast<ssize_t>(size_));
+      fd, buffer_in_.data(), buffer_in_.size(), offset, &bytes_read));
+  TEST_AND_RETURN_FALSE(bytes_read == static_cast<ssize_t>(size));
 
   InstallOperation::Type op_type{};
-  TEST_AND_RETURN_FALSE(
-      diff_utils::GenerateBestFullOperation(buffer_in_,
-                                            version_,
-                                            &op_blob,
-                                            &op_type,
-                                            enable_replace_zstd_,
-                                            disable_replace_compression_));
+  TEST_AND_RETURN_FALSE(diff_utils::GenerateBestFullOperation(
+      buffer_in_,
+      config.version,
+      &op_blob,
+      &op_type,
+      config.enable_replace_zstd,
+      config.disable_replace_compression));
 
-  aop_->op.set_type(op_type);
-  TEST_AND_RETURN_FALSE(aop_->SetOperationBlob(op_blob, blob_file_));
+  aop->op.set_type(op_type);
+  TEST_AND_RETURN_FALSE(aop->SetOperationBlob(op_blob, blob_file));
   return true;
 }
 
@@ -142,25 +92,25 @@ bool FullUpdateGenerator::GenerateOperations(
   TEST_AND_RETURN_FALSE(full_chunk_size > 0);
   TEST_AND_RETURN_FALSE(full_chunk_size % config.block_size == 0);
 
+  PriorityThreadPool& thread_pool = PriorityThreadPool::GetInstance();
   size_t chunk_blocks = full_chunk_size / config.block_size;
-  size_t max_threads = diff_utils::GetMaxThreads();
   LOG(INFO) << "Compressing partition " << new_part.name << " from "
             << new_part.path << " splitting in chunks of " << chunk_blocks
             << " blocks (" << config.block_size << " bytes each) using "
-            << max_threads << " threads";
+            << thread_pool.num_threads() << " threads";
 
   int in_fd = open(new_part.path.c_str(), O_RDONLY, 0);
   TEST_AND_RETURN_FALSE(in_fd >= 0);
   ScopedFdCloser in_fd_closer(&in_fd);
 
-  // We potentially have all the ChunkProcessors in memory but only
+  // We potentially have all the tasks in memory but only
   // |max_threads| will actually hold a block in memory while we process.
   size_t partition_blocks = new_part.size / config.block_size;
   size_t num_chunks = utils::DivRoundUp(partition_blocks, chunk_blocks);
   aops->resize(num_chunks);
-  vector<ChunkProcessor> chunk_processors;
-  chunk_processors.reserve(num_chunks);
   blob_file->IncTotalBlobs(num_chunks);
+
+  std::vector<PriorityThreadPool::TaskId> tasks;
 
   for (size_t i = 0; i < num_chunks; ++i) {
     size_t start_block = i * chunk_blocks;
@@ -169,7 +119,7 @@ bool FullUpdateGenerator::GenerateOperations(
         std::min(chunk_blocks, partition_blocks - i * chunk_blocks);
 
     // Preset all the static information about the operations. The
-    // ChunkProcessor will set the rest.
+    // lambda will set the rest.
     AnnotatedOperation* aop = aops->data() + i;
     aop->name = android::base::StringPrintf(
         "<%s-operation-%" PRIuS ">", new_part.name.c_str(), i);
@@ -177,27 +127,20 @@ bool FullUpdateGenerator::GenerateOperations(
     dst_extent->set_start_block(start_block);
     dst_extent->set_num_blocks(num_blocks);
 
-    chunk_processors.emplace_back(
-        config.version,
-        in_fd,
-        static_cast<off64_t>(start_block) * config.block_size,
-        num_blocks * config.block_size,
-        blob_file,
-        aop,
-        config.enable_replace_zstd,
-        config.disable_replace_compression);
+    off64_t offset = static_cast<off64_t>(start_block) * config.block_size;
+    size_t size = num_blocks * config.block_size;
+
+    tasks.push_back(thread_pool.AddWork(
+        [&config, in_fd, offset, size, blob_file, aop]() {
+          ProcessChunk(config, in_fd, offset, size, blob_file, aop);
+        },
+        num_blocks));
   }
 
-  // Thread pool used for worker threads.
-  base::DelegateSimpleThreadPool thread_pool("full-update-generator",
-                                             max_threads);
-  thread_pool.Start();
-  for (ChunkProcessor& processor : chunk_processors)
-    thread_pool.AddWork(&processor);
-  thread_pool.JoinAll();
+  thread_pool.WaitAll(tasks);
 
   // All the operations must have a type set at this point. Otherwise, a
-  // ChunkProcessor failed to complete.
+  // task failed to complete.
   for (const AnnotatedOperation& aop : *aops) {
     if (!aop.op.has_type())
       return false;

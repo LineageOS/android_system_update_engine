@@ -19,8 +19,6 @@
 #include <string>
 #include <vector>
 
-#include <sys/resource.h>
-
 #include <android-base/strings.h>
 #include <base/bind.h>
 #include <base/files/file_path.h>
@@ -30,6 +28,7 @@
 #include <base/strings/string_split.h>
 #include <brillo/key_value_store.h>
 #include <brillo/message_loops/base_message_loop.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <xz.h>
 #include <gflags/gflags.h>
@@ -44,9 +43,11 @@
 #include "update_engine/payload_consumer/filesystem_verifier_action.h"
 #include "update_engine/payload_consumer/payload_constants.h"
 #include "update_engine/payload_generator/delta_diff_generator.h"
+#include "update_engine/payload_generator/delta_diff_utils.h"
 #include "update_engine/payload_generator/payload_generation_config.h"
 #include "update_engine/payload_generator/payload_properties.h"
 #include "update_engine/payload_generator/payload_signer.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 #include "update_engine/payload_generator/xz.h"
 #include "update_engine/update_metadata.pb.h"
 
@@ -531,6 +532,12 @@ int Main(int argc, char** argv) {
 
   // Initialize the Xz compressor.
   XzCompressInit();
+
+  size_t max_threads = diff_utils::GetMaxThreads();
+  if (FLAGS_max_threads > 0) {
+    max_threads = FLAGS_max_threads;
+  }
+  PriorityThreadPool::GetInstance().Init(max_threads);
 
   if (!FLAGS_out_maximum_signature_size_file.empty()) {
     LOG_IF(FATAL, FLAGS_private_key.empty())
