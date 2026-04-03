@@ -252,6 +252,16 @@ bool DeflatePreprocessFileData(const std::string_view filename,
       return false;
     }
   }
+  LOG(INFO) << "Total deflates found in file " << filename << deflates->size()
+            << " Total size of deflates found in zip archive: "
+            << std::accumulate(deflates->begin(),
+                               deflates->end(),
+                               0ULL,
+                               [](uint64_t sum, const BitExtent& deflate) {
+                                 return sum + deflate.length;
+                               }) /
+                   8 / 1024.0f
+            << " KB";
   return true;
 }
 
