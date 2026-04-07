@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include <sys/resource.h>
+
 #include <android-base/strings.h>
 #include <base/bind.h>
 #include <base/files/file_path.h>
@@ -828,5 +830,10 @@ int Main(int argc, char** argv) {
 }  // namespace chromeos_update_engine
 
 int main(int argc, char** argv) {
-  return chromeos_update_engine::Main(argc, argv);
+  int result = chromeos_update_engine::Main(argc, argv);
+  struct rusage usage{};
+  if (getrusage(RUSAGE_SELF, &usage) == 0) {
+    LOG(INFO) << "Peak memory usage: " << usage.ru_maxrss / 1024.0f << " MiB";
+  }
+  return result;
 }
