@@ -263,6 +263,7 @@ bool InstallPlan::ParseManifestToInstallPlan(
     size_t block_size,
     InstallPlan* install_plan,
     ErrorCode* error) {
+  install_plan->partitions.clear();
   // Fill in the InstallPlan::partitions based on the partitions from the
   // payload.
   for (const PartitionUpdate& partition : partitions) {
