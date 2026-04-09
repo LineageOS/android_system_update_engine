@@ -236,8 +236,21 @@ bool BestDiffGenerator::GenerateBestDiffOperation(
                                         utils::BlocksInExtents(dst_extents_)) *
                                kBlockSize;
 
-  for (auto [op_type, limit] : diff_candidates) {
+  struct Result {
+    AnnotatedOperation aop;
+    brillo::Blob data_blob;
+    bool success = false;
+  };
+  std::vector<Result> results(diff_candidates.size());
+  std::vector<PriorityThreadPool::TaskId> tasks;
+
+  size_t i = 0;
+  for (auto candidate : diff_candidates) {
+    InstallOperation::Type op_type = candidate.first;
+    size_t limit = candidate.second;
+
     if (!config_.OperationEnabled(op_type)) {
+      i++;
       continue;
     }
 
@@ -245,6 +258,7 @@ bool BestDiffGenerator::GenerateBestDiffOperation(
     if (input_bytes > limit) {
       LOG(INFO) << op_type << " ignored, file " << aop->name
                 << " too big: " << input_bytes << " bytes";
+      i++;
       continue;
     }
 
@@ -254,21 +268,58 @@ bool BestDiffGenerator::GenerateBestDiffOperation(
       op_type = InstallOperation::BROTLI_BSDIFF;
     }
 
-    switch (op_type) {
-      case InstallOperation::SOURCE_BSDIFF:
-      case InstallOperation::BROTLI_BSDIFF:
-        TEST_AND_RETURN_FALSE(
-            TryBsdiffAndUpdateOperation(op_type, aop, data_blob));
-        break;
-      case InstallOperation::PUFFDIFF:
-        TEST_AND_RETURN_FALSE(TryPuffdiffAndUpdateOperation(aop, data_blob));
-        break;
-      case InstallOperation::ZUCCHINI:
-        TEST_AND_RETURN_FALSE(TryZucchiniAndUpdateOperation(aop, data_blob));
-        break;
-      default:
-        NOTREACHED();
+    auto& res = results[i];
+    res.aop = *aop;
+
+    tasks.push_back(PriorityThreadPool::GetInstance().AddWork(
+        [this, op_type, &res]() {
+          switch (op_type) {
+            case InstallOperation::SOURCE_BSDIFF:
+            case InstallOperation::BROTLI_BSDIFF:
+              res.success = TryBsdiffAndUpdateOperation(
+                  op_type, &res.aop, &res.data_blob);
+              break;
+            case InstallOperation::PUFFDIFF:
+              res.success =
+                  TryPuffdiffAndUpdateOperation(&res.aop, &res.data_blob);
+              break;
+            case InstallOperation::ZUCCHINI:
+              res.success =
+                  TryZucchiniAndUpdateOperation(&res.aop, &res.data_blob);
+              break;
+            default:
+              NOTREACHED();
+          }
+        },
+        input_bytes / kBlockSize));
+    i++;
+  }
+
+  if (tasks.empty()) {
+    return true;
+  }
+
+  PriorityThreadPool::GetInstance().WaitAll(tasks);
+
+  for (const auto& res : results) {
+    if (res.success) {
+      if (!res.data_blob.empty() &&
+          IsDiffOperationBetter(aop->op,
+                                data_blob->size(),
+                                res.data_blob.size(),
+                                src_extents_.size())) {
+        aop->op.CopyFrom(res.aop.op);
+        *data_blob = std::move(res.data_blob);
+      }
     }
+  }
+
+  // Populate XOR ops for the best operation if it's BSDIFF.
+  if (config_.enable_vabc_xor &&
+      (aop->op.type() == InstallOperation::SOURCE_BSDIFF ||
+       aop->op.type() == InstallOperation::BROTLI_BSDIFF)) {
+    StoreExtents(src_extents_, aop->op.mutable_src_extents());
+    diff_utils::PopulateXorOps(aop, data_blob->data(), data_blob->size());
   }
 
   return true;
@@ -300,20 +351,8 @@ bool BestDiffGenerator::TryBsdiffAndUpdateOperation(
 
   TEST_AND_RETURN_FALSE(utils::ReadFile(patch.value(), &bsdiff_delta));
   TEST_AND_RETURN_FALSE(!bsdiff_delta.empty());
-
-  InstallOperation& operation = aop->op;
-  if (IsDiffOperationBetter(operation,
-                            data_blob->size(),
-                            bsdiff_delta.size(),
-                            src_extents_.size())) {
-    // VABC XOR won't work with compressed files just yet.
-    if (config_.enable_vabc_xor) {
-      StoreExtents(src_extents_, operation.mutable_src_extents());
-      diff_utils::PopulateXorOps(aop, bsdiff_delta.data(), bsdiff_delta.size());
-    }
-    operation.set_type(operation_type);
-    *data_blob = std::move(bsdiff_delta);
-  }
+  *data_blob = std::move(bsdiff_delta);
+  aop->op.set_type(operation_type);
   return true;
 }
 
@@ -332,15 +371,8 @@ bool BestDiffGenerator::TryPuffdiffAndUpdateOperation(AnnotatedOperation* aop,
                                            temp_file.path(),
                                            &puffdiff_delta));
     TEST_AND_RETURN_FALSE(!puffdiff_delta.empty());
-
-    InstallOperation& operation = aop->op;
-    if (IsDiffOperationBetter(operation,
-                              data_blob->size(),
-                              puffdiff_delta.size(),
-                              src_extents_.size())) {
-      operation.set_type(InstallOperation::PUFFDIFF);
-      *data_blob = std::move(puffdiff_delta);
-    }
+    *data_blob = std::move(puffdiff_delta);
+    aop->op.set_type(InstallOperation::PUFFDIFF);
   }
   return true;
 }
@@ -378,15 +410,8 @@ bool BestDiffGenerator::TryZucchiniAndUpdateOperation(AnnotatedOperation* aop,
   TEST_AND_RETURN_FALSE(puffin::BrotliEncode(
       zucchini_delta.data(), zucchini_delta.size(), &compressed_delta));
 
-  InstallOperation& operation = aop->op;
-  if (IsDiffOperationBetter(operation,
-                            data_blob->size(),
-                            compressed_delta.size(),
-                            src_extents_.size())) {
-    operation.set_type(InstallOperation::ZUCCHINI);
-    *data_blob = std::move(compressed_delta);
-  }
-
+  *data_blob = std::move(compressed_delta);
+  aop->op.set_type(InstallOperation::ZUCCHINI);
   return true;
 }
 
