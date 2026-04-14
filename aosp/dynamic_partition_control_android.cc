@@ -1173,6 +1173,11 @@ bool DynamicPartitionControlAndroid::IsSuperBlockDevice(
   std::string source_device =
       device_dir.Append(GetSuperPartitionName()).value();
   auto source_metadata = LoadMetadataBuilder(source_device, current_slot);
+  if (source_metadata == nullptr) {
+    LOG(ERROR) << "No metadata at current slot "
+               << BootControlInterface::SlotName(current_slot);
+    return false;
+  }
   return source_metadata->HasBlockDevice(partition_name_suffix);
 }
 
