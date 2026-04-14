@@ -1527,7 +1527,6 @@ cc_fuzz {
         "aosp/metrics_reporter_android.cc",
     ],
     fuzz_config: {
-        triage_assignee: "waghpawan@google.com",
         cc: [
             "elsk@google.com",
             "zhangkelvin@google.com",
