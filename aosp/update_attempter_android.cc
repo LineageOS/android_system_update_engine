@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <ostream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -865,7 +866,7 @@ void UpdateAttempterAndroid::ProgressUpdate(double progress) {
     if (action->Type() == PostinstallRunnerAction::StaticType() &&
         IsOptionalPostinstall(static_cast<PostinstallRunnerAction*>(action))) {
       LOG(INFO) << "Async postinstall progress "
-                << ((int)(progress * 1000)) / 10.0f;
+                << (static_cast<int>(progress * 1000)) / 10.0f;
     } else {
       SetStatusAndNotify(status_);
     }
@@ -1327,7 +1328,7 @@ uint64_t UpdateAttempterAndroid::AllocateSpaceForPayload(
   uint64_t apex_size_required = 0;
   if (apex_handler_android_ != nullptr) {
     auto result = apex_handler_android_->CalculateSize(apex_infos);
-    if (!result.ok()) {
+    if (!result.has_value()) {
       LogAndSetGenericError(
           error,
           __LINE__,
