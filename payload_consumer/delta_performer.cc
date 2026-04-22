@@ -1468,7 +1468,8 @@ void DeltaPerformer::DiscardBuffer(bool do_advance_offset,
     if (lseek(payload_fd_.get(), 0, SEEK_SET) != 0) {
       PLOG(ERROR) << "Failed to seek to the beginning of payload file";
     } else {
-      payload_hash_calculator_.UpdateFile(payload_fd_.get(), payload_file_size_);
+      payload_hash_calculator_.UpdateFile(payload_fd_.get(),
+                                          payload_file_size_);
       lseek(payload_fd_.get(), 0, SEEK_SET);
       signed_hash_calculator_.UpdateFile(payload_fd_.get(),
                                          signed_hash_buffer_size);
