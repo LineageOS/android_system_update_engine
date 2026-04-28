@@ -1298,30 +1298,20 @@ uint64_t UpdateAttempterAndroid::AllocateSpaceForPayload(
         __FILE__,
         "Already processing an update, cancel it first.");
   }
+  if (GetCurrentSlot() != boot_control_->GetActiveBootSlot()) {
+    return LogAndSetGenericError(
+        error,
+        __LINE__,
+        __FILE__,
+        "Current slot does not match active boot slot. "
+        "Please call resetStatus() to reset the update state before allocating "
+        "space.");
+  }
+
   std::map<string, string> headers;
   if (!ParseKeyValuePairHeaders(key_value_pair_headers, &headers, error)) {
     return 0;
   }
-  string payload_id = GetPayloadId(headers);
-
-  if (GetCurrentSlot() != boot_control_->GetActiveBootSlot()) {
-    string last_hash;
-    if (payload_id.empty() || !prefs_->Exists(kPrefsUpdateCheckResponseHash) ||
-        !prefs_->GetString(kPrefsUpdateCheckResponseHash, &last_hash) ||
-        last_hash != payload_id) {
-      return LogAndSetGenericError(
-          error,
-          __LINE__,
-          __FILE__,
-          "Current slot does not match active boot slot. "
-          "Please call resetStatus() to reset the update state before "
-          "allocating "
-          "space.");
-    }
-    LOG(INFO) << "AllocateSpaceForPayload called with the same payload_id as "
-                 "the currently applied update. Allowing it.";
-  }
-
   DeltaArchiveManifest manifest;
   brillo::Blob metadata_hash;
   if (!brillo::data_encoding::Base64Decode(
@@ -1349,6 +1339,7 @@ uint64_t UpdateAttempterAndroid::AllocateSpaceForPayload(
     apex_size_required = *result;
   }
 
+  string payload_id = GetPayloadId(headers);
   uint64_t required_size = 0;
   ErrorCode error_code{};
 

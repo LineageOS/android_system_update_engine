@@ -87,11 +87,8 @@ class FakeBootControl : public BootControlInterface {
     return true;
   }
 
-  bool SetActiveBootSlot(Slot slot) override {
-    active_slot_ = slot;
-    return true;
-  }
-  Slot GetActiveBootSlot() override { return active_slot_; }
+  bool SetActiveBootSlot(Slot slot) override { return true; }
+  Slot GetActiveBootSlot() override { return kInvalidSlot; }
 
   bool MarkBootSuccessfulAsync(base::Callback<void(bool)> callback) override {
     // We run the callback directly from here to avoid having to setup a message
@@ -153,7 +150,6 @@ class FakeBootControl : public BootControlInterface {
  private:
   BootControlInterface::Slot num_slots_{2};
   BootControlInterface::Slot current_slot_{0};
-  BootControlInterface::Slot active_slot_{0};
 
   std::vector<bool> is_bootable_;
   std::vector<bool> is_marked_successful_;
