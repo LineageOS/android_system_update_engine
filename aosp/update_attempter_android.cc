@@ -1135,7 +1135,11 @@ bool UpdateAttempterAndroid::OTARebootSucceeded() const {
   const auto current_slot = boot_control_->GetCurrentSlot();
   const string current_version = GetCurrentBuildVersion();
   int64_t previous_slot = -1;
-  TEST_AND_RETURN_FALSE(prefs_->GetInt64(kPrefsPreviousSlot, &previous_slot));
+  if (!prefs_->GetInt64(kPrefsPreviousSlot, &previous_slot)) {
+    LOG(INFO) << "No previous slot info, either OTA is never installed, or "
+                 "data is wiped.";
+    return false;
+  }
   string previous_version;
   TEST_AND_RETURN_FALSE(
       prefs_->GetString(kPrefsPreviousVersion, &previous_version));
