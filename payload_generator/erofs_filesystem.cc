@@ -271,10 +271,6 @@ bool ErofsFilesystem::GetFiles(struct erofs_sb_info* sbi,
 
         file.file_stat.st_size = uncompressed_size;
         file.file_stat.st_ino = inode.nid;
-        file.file_stat.st_mode = inode.i_mode;
-        file.file_stat.st_uid = inode.i_uid;
-        file.file_stat.st_gid = inode.i_gid;
-        file.file_stat.st_nlink = inode.i_nlink;
         FillExtentInfo(&file, filename, &inode, &unaligned_bytes);
         file.compressed_file_info.algo = algo;
 
