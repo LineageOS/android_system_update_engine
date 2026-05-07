@@ -273,7 +273,6 @@ bool PreprocessPartitionFiles(const PartitionConfig& part,
   part.fs_interface->GetFiles(&tmp_files);
   result_files->reserve(tmp_files.size());
 
-  size_t deflate_bits = 0;
   for (auto& file : tmp_files) {
     auto is_regular_file = IsRegularFile(file);
 
@@ -311,21 +310,11 @@ bool PreprocessPartitionFiles(const PartitionConfig& part,
         TEST_AND_RETURN_FALSE(
             ShiftBitExtentsOverExtents(file.extents, &deflates));
         file.deflates = std::move(deflates);
-        deflate_bits +=
-            std::accumulate(file.deflates.begin(),
-                            file.deflates.end(),
-                            0ULL,
-                            [](uint64_t sum, const BitExtent& deflate) {
-                              return sum + deflate.length;
-                            }) /
-            8;
       }
     }
 
     result_files->push_back(file);
   }
-  LOG(INFO) << "Total deflate bytes found in partition " << part.name << ": "
-            << deflate_bits / 8 / 1024.0f << " KB";
   return true;
 }
 
