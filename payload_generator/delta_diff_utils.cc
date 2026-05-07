@@ -930,7 +930,7 @@ bool GenerateBestFullOperation(const brillo::Blob& new_data,
   }
 
   bool out_blob_set = false;
-  size_t xz_size = 0, zstd_size = 0, bz_size = 0;
+  size_t zstd_size = 0, bz_size = 0;
   // Try compression schemes only if not explicitly disabled
   if (!disable_replace_compression) {
     if (enable_replace_zstd) {
@@ -951,7 +951,6 @@ bool GenerateBestFullOperation(const brillo::Blob& new_data,
       if (version.OperationAllowed(InstallOperation::REPLACE_XZ)) {
         brillo::Blob new_data_xz;
         if (XzCompress(new_data, &new_data_xz) && !new_data_xz.empty()) {
-          xz_size = new_data_xz.size();
           *out_type = InstallOperation::REPLACE_XZ;
           *out_blob = std::move(new_data_xz);
           out_blob_set = true;
@@ -985,15 +984,6 @@ bool GenerateBestFullOperation(const brillo::Blob& new_data,
     *out_blob = new_data;
   }
 
-  LOG(INFO) << android::base::StringPrintf(
-      "Compression results: Original size: %zu, XZ size: %zu, ZSTD size: %zu, "
-      "BZ2 size: %zu, Chosen type: %s, Final size: %zu",
-      new_data.size(),
-      xz_size,
-      zstd_size,
-      bz_size,
-      InstallOperationTypeName(*out_type),
-      out_blob->size());
   return true;
 }
 
