@@ -855,9 +855,10 @@ bool DeltaReadFile(std::vector<AnnotatedOperation>* aops,
   const auto& new_extents = new_file.extents;
   const auto& name = new_file.name;
 
-  brillo::Blob data;
-
   uint64_t total_blocks = utils::BlocksInExtents(new_extents);
+  if (total_blocks == 0)
+    return true;
+
   if (chunk_blocks == 0) {
     LOG(ERROR) << "Invalid number of chunk_blocks. Cannot be 0.";
     return false;
@@ -866,46 +867,77 @@ bool DeltaReadFile(std::vector<AnnotatedOperation>* aops,
   if (chunk_blocks == -1)
     chunk_blocks = total_blocks;
 
-  for (uint64_t block_offset = 0; block_offset < total_blocks;
-       block_offset += chunk_blocks) {
-    // Split the old/new file in the same chunks. Note that this could drop
-    // some information from the old file used for the new chunk. If the old
-    // file is smaller (or even empty when there's no old file) the chunk will
-    // also be empty.
-    vector<Extent> old_extents_chunk =
-        ExtentsSublist(old_extents, block_offset, chunk_blocks);
-    vector<Extent> new_extents_chunk =
-        ExtentsSublist(new_extents, block_offset, chunk_blocks);
-    NormalizeExtents(&old_extents_chunk);
-    NormalizeExtents(&new_extents_chunk);
-
-    // Now, insert into the list of operations.
+  struct ChunkResult {
     AnnotatedOperation aop;
-    aop.name = new_file.name;
-    TEST_AND_RETURN_FALSE(ReadExtentsToDiff(old_part,
-                                            new_part,
-                                            old_extents_chunk,
-                                            new_extents_chunk,
-                                            old_file,
-                                            new_file,
-                                            config,
-                                            &data,
-                                            &aop));
+    brillo::Blob data;
+    bool success = false;
+  };
+  size_t num_chunks = (total_blocks + chunk_blocks - 1) / chunk_blocks;
+  vector<ChunkResult> results(num_chunks);
+  vector<PriorityThreadPool::TaskId> tasks;
 
-    // Check if the operation writes nothing.
-    if (aop.op.dst_extents_size() == 0) {
-      LOG(ERROR) << "Empty non-MOVE operation";
-      return false;
-    }
+  for (size_t i = 0; i < num_chunks; i++) {
+    uint64_t block_offset = i * chunk_blocks;
+    auto& res = results[i];
+    tasks.push_back(PriorityThreadPool::GetInstance().AddWork(
+        [&old_part,
+         &new_part,
+         &old_file,
+         &new_file,
+         &config,
+         &old_extents,
+         &new_extents,
+         &name,
+         block_offset,
+         chunk_blocks,
+         total_blocks,
+         &res]() {
+          // Split the old/new file in the same chunks. Note that this could
+          // drop some information from the old file used for the new chunk. If
+          // the old file is smaller (or even empty when there's no old file)
+          // the chunk will also be empty.
+          vector<Extent> old_extents_chunk =
+              ExtentsSublist(old_extents, block_offset, chunk_blocks);
+          vector<Extent> new_extents_chunk =
+              ExtentsSublist(new_extents, block_offset, chunk_blocks);
+          NormalizeExtents(&old_extents_chunk);
+          NormalizeExtents(&new_extents_chunk);
 
-    if (static_cast<uint64_t>(chunk_blocks) < total_blocks) {
-      aop.name = android::base::StringPrintf(
-          "%s:%" PRIu64, name.c_str(), block_offset / chunk_blocks);
-    }
+          res.aop.name = new_file.name;
+          res.success = ReadExtentsToDiff(old_part,
+                                          new_part,
+                                          old_extents_chunk,
+                                          new_extents_chunk,
+                                          old_file,
+                                          new_file,
+                                          config,
+                                          &res.data,
+                                          &res.aop);
+          if (!res.success) {
+            return;
+          }
 
+          // Check if the operation writes nothing.
+          if (res.aop.op.dst_extents_size() == 0) {
+            LOG(ERROR) << "Empty non-MOVE operation";
+            res.success = false;
+            return;
+          }
+
+          if (static_cast<uint64_t>(chunk_blocks) < total_blocks) {
+            res.aop.name = android::base::StringPrintf(
+                "%s:%" PRIu64, name.c_str(), block_offset / chunk_blocks);
+          }
+        },
+        chunk_blocks));
+  }
+  PriorityThreadPool::GetInstance().WaitAll(tasks);
+
+  for (auto& res : results) {
+    TEST_AND_RETURN_FALSE(res.success);
     // Write the data
-    TEST_AND_RETURN_FALSE(aop.SetOperationBlob(data, blob_file));
-    aops->emplace_back(aop);
+    TEST_AND_RETURN_FALSE(res.aop.SetOperationBlob(res.data, blob_file));
+    aops->emplace_back(std::move(res.aop));
   }
   return true;
 }
