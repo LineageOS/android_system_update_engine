@@ -43,6 +43,10 @@
 #include <libsnapshot/cow_writer.h>
 #include <libsnapshot/snapshot.h>
 #include <libsnapshot/snapshot_stub.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <linux/fs.h>
+#include <android-base/unique_fd.h>
 
 #include "update_engine/aosp/cleanup_previous_update_action.h"
 #include "update_engine/aosp/dynamic_partition_utils.h"
@@ -927,6 +931,67 @@ DynamicPartitionControlAndroid::GetSnapshotManager() {
   return snapshot_.get();
 }
 
+// Check that the block device exists on disk and is large enough for the
+// OTA-declared size.
+bool DynamicPartitionControlAndroid::ValidateBlockDevice(
+    const std::string& block_name, uint64_t manifest_block_size) {
+  std::string block_device_path = "/dev/block/by-name/" + block_name;
+  uint64_t block_partition_size = 0;
+  if (manifest_block_size == 0) {
+    LOG(ERROR) << "Block device " << block_name
+               << " in payload manifest has a size of 0.";
+    return false;
+  }
+  if (!DeviceExists(block_device_path)) {
+    LOG(ERROR) << block_device_path << " does not exist";
+    return false;
+  }
+  android::base::unique_fd fd(
+      open(block_device_path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (fd < 0) {
+    LOG(ERROR) << "Cannot open " << block_device_path;
+    return false;
+  }
+  if (ioctl(fd, BLKGETSIZE64, &block_partition_size) != 0) {
+    LOG(ERROR) << "ioctl failed to get size for " << block_name;
+    return false;
+  }
+  if (block_partition_size < manifest_block_size) {
+    LOG(ERROR) << block_name << " partition size: " << block_partition_size
+               << " is smaller than setting in ota: " << manifest_block_size;
+    return false;
+  }
+  return true;
+}
+
+// An OTA might add additional block devices as backing storage for super
+// partition. we need to update super partition metadata with new block device
+// list.
+bool DynamicPartitionControlAndroid::UpdateSuperBlockDeviceMetadata(
+    const std::string& super_device,
+    uint32_t source_slot,
+    const DeltaArchiveManifest& manifest,
+    std::unique_ptr<MetadataBuilder>& builder) {
+  // An OTA might add additional block devices as backing storage for super
+  // partition. we need to update super partition metadata with new block device
+  // list.
+  const auto& manifest_block_devices =
+      manifest.dynamic_partition_metadata().block_devices();
+
+  for (const auto& dev : manifest_block_devices) {
+    TEST_AND_RETURN_FALSE(ValidateBlockDevice(dev.name(), dev.size()));
+    if (!builder->HasBlockDevice(dev.name())) {
+      if (!builder->AddBlockDevice(dev.name(), dev.size())) {
+        LOG(ERROR) << "Failed to add block device " << dev.name()
+                   << " to builder";
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
     uint32_t source_slot,
     uint32_t target_slot,
@@ -944,6 +1009,9 @@ bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
                << BootControlInterface::SlotName(source_slot);
     return false;
   }
+
+  TEST_AND_RETURN_FALSE(UpdateSuperBlockDeviceMetadata(
+      super_device, source_slot, manifest, builder));
 
   TEST_AND_RETURN_FALSE(
       CheckSuperPartitionAllocatableSpace(builder.get(), manifest, true));

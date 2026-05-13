@@ -149,6 +149,33 @@ bool ImageConfig::LoadPostInstallConfig(const brillo::KeyValueStore& store) {
   return true;
 }
 
+bool LoadSuperBlockDeviceList(const brillo::KeyValueStore& store,
+                              DynamicPartitionMetadata* metadata) {
+  string block_devices_str;
+  if (!store.GetString("super_block_devices", &block_devices_str)) {
+    LOG(WARNING) << "Dynamic partition info missing super_block_devices.";
+    return true;
+  }
+  auto device_names = brillo::string_utils::Split(block_devices_str, " ");
+  for (const auto& dev_name : device_names) {
+    string size_str;
+    uint64_t dev_size{};
+    if (!store.GetString("super_" + dev_name + "_device_size", &size_str)) {
+      LOG(ERROR) << "Missing super_" << dev_name + "_device_size";
+      return false;
+    }
+    if (!android::base::ParseUint(size_str, &dev_size)) {
+      LOG(ERROR) << "block size for " << dev_name << " = " << size_str
+                 << " is not an integer.";
+      return false;
+    }
+    auto* bd = metadata->add_block_devices();
+    bd->set_name(dev_name);
+    bd->set_size(dev_size);
+  }
+  return true;
+}
+
 bool ImageConfig::LoadDynamicPartitionMetadata(
     const brillo::KeyValueStore& store) {
   auto metadata = std::make_unique<DynamicPartitionMetadata>();
@@ -239,6 +266,8 @@ bool ImageConfig::LoadDynamicPartitionMetadata(
       metadata->set_disable_ublk(disable_ublk);
     }
   }
+  LoadSuperBlockDeviceList(store, metadata.get());
+
   dynamic_partition_metadata = std::move(metadata);
   return true;
 }
@@ -365,7 +394,7 @@ bool PayloadGenerationConfig::Validate() const {
     TEST_AND_RETURN_FALSE(source.ValidateIsEmpty());
   }
 
-  // In all cases, the target image must exists.
+  // In all cases, the target image must exist.
   for (const PartitionConfig& part : target.partitions) {
     TEST_AND_RETURN_FALSE(part.ValidateExists());
     TEST_AND_RETURN_FALSE(part.size % block_size == 0);
