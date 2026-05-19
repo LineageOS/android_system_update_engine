@@ -255,10 +255,10 @@ class DynamicPartitionControlAndroid : public DynamicPartitionControlInterface {
   // validate new additional block devices for super partition in OTA
   bool ValidateBlockDevice(const std::string& block_name, uint64_t block_size);
 
-  // An OTA might add additional block devices as backing storage for super partition.
-  // we need to update super partition metadata with new block device list.
+  // An OTA might add additional block devices as backing storage for super
+  // partition. we need to update super partition metadata with new block device
+  // list.
   bool UpdateSuperBlockDeviceMetadata(
-      const std::string& super_device,
       uint32_t source_slot,
       const DeltaArchiveManifest& manifest,
       std::unique_ptr<android::fs_mgr::MetadataBuilder>& builder);

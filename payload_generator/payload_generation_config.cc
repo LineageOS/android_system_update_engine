@@ -266,7 +266,7 @@ bool ImageConfig::LoadDynamicPartitionMetadata(
       metadata->set_disable_ublk(disable_ublk);
     }
   }
-  LoadSuperBlockDeviceList(store, metadata.get());
+  TEST_AND_RETURN_FALSE(LoadSuperBlockDeviceList(store, metadata.get()));
 
   dynamic_partition_metadata = std::move(metadata);
   return true;

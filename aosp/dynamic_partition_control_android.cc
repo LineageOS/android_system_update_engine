@@ -956,9 +956,10 @@ bool DynamicPartitionControlAndroid::ValidateBlockDevice(
     LOG(ERROR) << "ioctl failed to get size for " << block_name;
     return false;
   }
-  if (block_partition_size < manifest_block_size) {
+  if (block_partition_size != manifest_block_size) {
     LOG(ERROR) << block_name << " partition size: " << block_partition_size
-               << " is smaller than setting in ota: " << manifest_block_size;
+               << " does not match manifest block size: "
+               << manifest_block_size;
     return false;
   }
   return true;
@@ -968,7 +969,6 @@ bool DynamicPartitionControlAndroid::ValidateBlockDevice(
 // partition. we need to update super partition metadata with new block device
 // list.
 bool DynamicPartitionControlAndroid::UpdateSuperBlockDeviceMetadata(
-    const std::string& super_device,
     uint32_t source_slot,
     const DeltaArchiveManifest& manifest,
     std::unique_ptr<MetadataBuilder>& builder) {
@@ -1010,8 +1010,8 @@ bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
     return false;
   }
 
-  TEST_AND_RETURN_FALSE(UpdateSuperBlockDeviceMetadata(
-      super_device, source_slot, manifest, builder));
+  TEST_AND_RETURN_FALSE(
+      UpdateSuperBlockDeviceMetadata(source_slot, manifest, builder));
 
   TEST_AND_RETURN_FALSE(
       CheckSuperPartitionAllocatableSpace(builder.get(), manifest, true));
