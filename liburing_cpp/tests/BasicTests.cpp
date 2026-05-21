@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <sstream>
+#include <string>
 #include <vector>
 
 using namespace io_uring_cpp;
@@ -238,4 +240,11 @@ TEST_F(IoUringTest, ExtentReadFixedBuffers) {
   for (int i = 0; i < data.size(); ++i) {
     ASSERT_EQ(data[i], i % 256);
   }
+}
+
+TEST(ErrnoTest, StreamSuccess) {
+  Errno err(0);
+  std::stringstream ss;
+  ss << err;
+  ASSERT_EQ(err.ErrMsg(), std::string(strerror(0)));
 }
