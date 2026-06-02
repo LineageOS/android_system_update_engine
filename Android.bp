@@ -770,7 +770,6 @@ cc_binary {
 cc_binary {
     name: "update_engine_client",
     defaults: ["ue_defaults"],
-    cpp_std: "c++23",
 
     shared_libs: [
         "libbinder",
