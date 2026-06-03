@@ -18,33 +18,25 @@
 
 #include <fcntl.h>
 #include <linux/fs.h>
-
-#include <base/files/file_util.h>
-#include <base/files/file_path.h>
 #include <unistd.h>
-
-#include "update_engine/common/hash_calculator.h"
-#include "update_engine/common/constants.h"
-#ifdef __ANDROID__
-#include "update_engine/common/platform_constants.h"
-#endif
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
-#include <iterator>
 
 #include <android-base/properties.h>
+#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
+#include <base/files/file_path.h>
 #include <base/files/file_util.h>
 #include <base/format_macros.h>
 #include <base/metrics/histogram_macros.h>
 #include <base/strings/string_number_conversions.h>
-#include <android-base/stringprintf.h>
 #include <base/time/time.h>
 #include <brillo/data_encoding.h>
 #include <bsdiff/bspatch.h>
@@ -57,19 +49,22 @@
 #include "update_engine/common/error_code.h"
 #include "update_engine/common/error_code_utils.h"
 #include "update_engine/common/hardware_interface.h"
-#include "update_engine/common/prefs_interface.h"
+#include "update_engine/common/hash_calculator.h"
+#ifdef __ANDROID__
 #include "update_engine/common/platform_constants.h"
+#endif
+#include "update_engine/common/prefs_interface.h"
 #include "update_engine/common/terminator.h"
 #include "update_engine/common/utils.h"
-#include "update_engine/payload_consumer/partition_update_generator_interface.h"
-#include "update_engine/payload_consumer/partition_writer.h"
-#include "update_engine/update_metadata.pb.h"
 #if USE_FEC
 #include "update_engine/payload_consumer/fec_file_descriptor.h"
 #endif  // USE_FEC
+#include "update_engine/payload_consumer/partition_update_generator_interface.h"
+#include "update_engine/payload_consumer/partition_writer.h"
 #include "update_engine/payload_consumer/payload_constants.h"
 #include "update_engine/payload_consumer/payload_verifier.h"
 #include "update_engine/payload_consumer/zstd_extent_writer.h"
+#include "update_engine/update_metadata.pb.h"
 
 using google::protobuf::RepeatedPtrField;
 using std::min;
