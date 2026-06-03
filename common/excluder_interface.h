@@ -32,7 +32,7 @@ class ExcluderInterface {
  public:
   virtual ~ExcluderInterface() = default;
 
-  // Returns true on successfuly excluding |name|, otherwise false. On a
+  // Returns true on successfully excluding |name|, otherwise false. On a
   // successful |Exclude()| the passed in |name| will be considered excluded
   // and calls to |IsExcluded()| will return true. The exclusions are persisted.
   virtual bool Exclude(const std::string& name) = 0;
@@ -40,9 +40,9 @@ class ExcluderInterface {
   // Returns true if |name| reached the exclusion limit, otherwise false.
   virtual bool IsExcluded(const std::string& name) = 0;
 
-  // Returns true on sucessfully reseting the entire exclusion state, otherwise
-  // false. On a successful |Reset()| there will be no excluded |name| in the
-  // exclusion state.
+  // Returns true on successfully resetting the entire exclusion state,
+  // otherwise false. On a successful |Reset()| there will be no excluded |name|
+  // in the exclusion state.
   virtual bool Reset() = 0;
 
   // Not copyable or movable

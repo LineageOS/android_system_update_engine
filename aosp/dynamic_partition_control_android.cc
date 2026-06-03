@@ -216,7 +216,7 @@ bool DynamicPartitionControlAndroid::MapPartitionInternal(
                << super_device << " on device mapper.";
     return false;
   }
-  LOG(INFO) << "Succesfully mapped " << target_partition_name
+  LOG(INFO) << "Successfully mapped " << target_partition_name
             << " to device mapper (force_writable = " << force_writable
             << "); device path at " << *path;
   mapped_devices_.insert(params.device_name);

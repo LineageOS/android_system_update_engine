@@ -64,7 +64,6 @@ bool DaemonStateAndroid::Initialize() {
       new CertificateChecker(prefs_.get(), &openssl_wrapper_));
   certificate_checker_->Init();
 
-  // Initialize the UpdateAttempter before the UpdateManager.
   update_attempter_.reset(
       new UpdateAttempterAndroid(this,
                                  prefs_.get(),
