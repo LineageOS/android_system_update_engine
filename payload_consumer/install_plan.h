@@ -17,6 +17,9 @@
 #ifndef UPDATE_ENGINE_PAYLOAD_CONSUMER_INSTALL_PLAN_H_
 #define UPDATE_ENGINE_PAYLOAD_CONSUMER_INSTALL_PLAN_H_
 
+#include <string>
+#include <vector>
+
 #include <android-base/macros.h>
 #include <brillo/secure_blob.h>
 
@@ -71,7 +74,6 @@ struct InstallPlan {
 
   bool is_resume{false};
   bool vabc_none{false};
-  bool disable_vabc{false};
   std::string download_url;  // url to download from
 
   struct Payload {
