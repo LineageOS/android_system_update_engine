@@ -125,7 +125,6 @@ enum OperationHashTest {
 class DeltaPerformerIntegrationTest : public ::testing::Test {
  public:
   void RunManifestValidation(const DeltaArchiveManifest& manifest,
-                             uint64_t major_version,
                              ErrorCode expected) {
     FakePrefs prefs;
     InstallPlan::Payload payload;
@@ -144,7 +143,6 @@ class DeltaPerformerIntegrationTest : public ::testing::Test {
 
     // The Manifest we are validating.
     performer.manifest_.CopyFrom(manifest);
-    performer.major_payload_version_ = major_version;
 
     ASSERT_EQ(expected, performer.ValidateManifest());
   }
@@ -1135,7 +1133,7 @@ TEST_F(DeltaPerformerIntegrationTest, ValidatePerPartitionTimestampSuccess) {
   AddPartition(&manifest, "product", 100);
 
   RunManifestValidation(
-      manifest, kMaxSupportedMajorPayloadVersion, ErrorCode::kSuccess);
+      manifest, ErrorCode::kSuccess);
 }
 
 TEST_F(DeltaPerformerIntegrationTest, ValidatePerPartitionTimestampFailure) {
@@ -1152,7 +1150,6 @@ TEST_F(DeltaPerformerIntegrationTest, ValidatePerPartitionTimestampFailure) {
   AddPartition(&manifest, "product", 98);
 
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kPayloadTimestampError);
 }
 
@@ -1176,7 +1173,7 @@ TEST_F(DeltaPerformerIntegrationTest,
   }
 
   RunManifestValidation(
-      manifest, kMaxSupportedMajorPayloadVersion, ErrorCode::kSuccess);
+      manifest, ErrorCode::kSuccess);
 }
 
 TEST_F(DeltaPerformerIntegrationTest,
@@ -1189,7 +1186,7 @@ TEST_F(DeltaPerformerIntegrationTest,
   manifest.set_partial_update(true);
   AddPartition(&manifest, "product", 100);
   RunManifestValidation(
-      manifest, kMaxSupportedMajorPayloadVersion, ErrorCode::kSuccess);
+      manifest, ErrorCode::kSuccess);
 }
 
 TEST_F(DeltaPerformerIntegrationTest,
@@ -1202,7 +1199,6 @@ TEST_F(DeltaPerformerIntegrationTest,
   manifest.set_partial_update(true);
   AddPartition(&manifest, "product", 98);
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kPayloadTimestampError);
 }
 
@@ -1221,7 +1217,6 @@ TEST_F(DeltaPerformerIntegrationTest,
     // has_version() == false.
   }
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kDownloadManifestParseError);
 }
 
@@ -1240,7 +1235,6 @@ TEST_F(DeltaPerformerIntegrationTest,
     partition.set_version("something");
   }
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kDownloadManifestParseError);
 }
 
