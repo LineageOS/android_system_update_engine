@@ -55,13 +55,13 @@ TEST(InstallPlanTest, DuplicatePartitionReplacementTest) {
 TEST(InstallPlanTest, Dump) {
   InstallPlan install_plan;
   install_plan.download_url = "foo-download-url";
-  install_plan.payloads = {{
+  install_plan.payload = {
       .payload_urls = {"url1", "url2"},
       .metadata_signature = "foo-signature",
       .hash = {0xb2, 0xb3},
       .fp = "foo-fp",
       .app_id = "foo-app-id",
-  }};
+  };
   install_plan.source_slot = BootControlInterface::kInvalidSlot;
   install_plan.target_slot = BootControlInterface::kInvalidSlot;
   install_plan.partitions = {{
@@ -96,7 +96,7 @@ Partition: foo-partition_name
   postinstall_path: foo-path
   readonly_target_path: mountable-device
   filesystem_type: foo-type
-Payload: 0
+Payload Information: 
   urls: (url1,url2)
   size: 0
   metadata_size: 0

@@ -197,7 +197,7 @@ bool ApplyPayload(const string& payload_file,
   // TODO(senj): This hash is only correct for unsigned payload, need to support
   // signed payload using PayloadSigner.
   HashCalculator::RawHashOfFile(payload_file, payload.size, &payload.hash);
-  install_plan.payloads = {payload};
+  install_plan.payload = payload;
   install_plan.download_url =
       "file://" +
       base::MakeAbsoluteFilePath(base::FilePath(payload_file)).value();

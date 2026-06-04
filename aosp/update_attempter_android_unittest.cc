@@ -75,9 +75,8 @@ class UpdateAttempterAndroidTest : public ::testing::Test {
     update_attempter_android_.status_ = status;
   }
 
-  void AddPayload(InstallPlan::Payload&& payload) {
-    update_attempter_android_.install_plan_.payloads.push_back(
-        std::move(payload));
+  void SetPayload(InstallPlan::Payload&& payload) {
+    update_attempter_android_.install_plan_.payload = std::move(payload);
   }
 
   DaemonStateAndroid daemon_state_;
@@ -176,7 +175,7 @@ TEST_F(UpdateAttempterAndroidTest, ReportMetricsOnUpdateTerminated) {
   // Adds a payload of 50 bytes to the InstallPlan.
   InstallPlan::Payload payload;
   payload.size = 50;
-  AddPayload(std::move(payload));
+  SetPayload(std::move(payload));
   SetUpdateStatus(UpdateStatus::UPDATE_AVAILABLE);
   update_attempter_android_.ProcessingDone(nullptr, ErrorCode::kSuccess);
 
@@ -214,7 +213,7 @@ TEST_F(UpdateAttempterAndroidTest, ReportMetricsForBytesDownloaded) {
   // Adds a payload of 50 bytes to the InstallPlan.
   InstallPlan::Payload payload;
   payload.size = 50;
-  AddPayload(std::move(payload));
+  SetPayload(std::move(payload));
 
   // The first update fails after receiving 50 bytes in total.
   update_attempter_android_.BytesReceived(30, 50, 200);

@@ -68,7 +68,7 @@ string InstallPayloadTypeToString(InstallPayloadType type) {
 
 bool InstallPlan::operator==(const InstallPlan& that) const {
   return ((is_resume == that.is_resume) &&
-          (download_url == that.download_url) && (payloads == that.payloads) &&
+          (download_url == that.download_url) && (payload == that.payload) &&
           (source_slot == that.source_slot) &&
           (target_slot == that.target_slot) && (partitions == that.partitions));
 }
@@ -125,23 +125,20 @@ string InstallPlan::ToString() const {
         "\n  "));
   }
 
-  for (unsigned int i = 0; i < payloads.size(); ++i) {
-    const auto& payload = payloads[i];
-    result_str.emplace_back(VectorToString(
-        {
-            {"Payload", std::format("{}", i)},
-            {"urls", PayloadUrlsToString(payload.payload_urls)},
-            {"size", std::format("{}", payload.size)},
-            {"metadata_size", std::format("{}", payload.metadata_size)},
-            {"metadata_signature", payload.metadata_signature},
-            {"hash", base::HexEncode(payload.hash.data(), payload.hash.size())},
-            {"type", InstallPayloadTypeToString(payload.type)},
-            {"fingerprint", payload.fp},
-            {"app_id", payload.app_id},
-            {"already_applied", utils::ToString(payload.already_applied)},
-        },
-        "\n  "));
-  }
+  result_str.emplace_back(VectorToString(
+      {
+          {"Payload Information", ""},
+          {"urls", PayloadUrlsToString(payload.payload_urls)},
+          {"size", std::format("{}", payload.size)},
+          {"metadata_size", std::format("{}", payload.metadata_size)},
+          {"metadata_signature", payload.metadata_signature},
+          {"hash", base::HexEncode(payload.hash.data(), payload.hash.size())},
+          {"type", InstallPayloadTypeToString(payload.type)},
+          {"fingerprint", payload.fp},
+          {"app_id", payload.app_id},
+          {"already_applied", utils::ToString(payload.already_applied)},
+      },
+      "\n  "));
 
   return android::base::Join(result_str, "\n");
 }

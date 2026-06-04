@@ -59,24 +59,10 @@ void DownloadAction::PerformAction() {
 
   bytes_received_ = 0;
 
-  bytes_total_ = 0;
-  for (const auto& payload : install_plan_.payloads)
-    bytes_total_ += payload.size;
+  bytes_total_ = install_plan_.payload.size;
 
-  if (install_plan_.is_resume) {
-    int64_t payload_index = 0;
-    if (prefs_->GetInt64(kPrefsUpdateStatePayloadIndex, &payload_index) &&
-        static_cast<size_t>(payload_index) < install_plan_.payloads.size()) {
-      // Save the index for the resume payload before downloading any previous
-      // payload, otherwise it will be overwritten.
-      resume_payload_index_ = payload_index;
-      for (int i = 0; i < payload_index; i++)
-        install_plan_.payloads[i].already_applied = true;
-    }
-  }
-  CHECK_GE(install_plan_.payloads.size(), 1UL);
   if (!payload_)
-    payload_ = &install_plan_.payloads[0];
+    payload_ = &install_plan_.payload;
 
   LOG(INFO) << "Marking new slot as unbootable";
   if (!boot_control_->MarkSlotUnbootable(install_plan_.target_slot)) {
@@ -133,8 +119,7 @@ void DownloadAction::StartDownloading() {
                                               update_certificates_path_));
   }
 
-  if (install_plan_.is_resume &&
-      payload_ == &install_plan_.payloads[resume_payload_index_]) {
+  if (install_plan_.is_resume) {
     // Resuming an update so parse the cached manifest first
     int64_t manifest_metadata_size = 0;
     int64_t manifest_signature_size = 0;
@@ -253,7 +238,6 @@ void DownloadAction::TransferComplete(HttpFetcher* fetcher, bool successful) {
     if (delta_performer_ && !payload_->already_applied)
       code = delta_performer_->VerifyPayload(payload_->hash, payload_->size);
     if (code == ErrorCode::kSuccess) {
-      CHECK_EQ(install_plan_.payloads.size(), 1UL);
       // All payloads have been applied and verified.
       if (delegate_)
         delegate_->DownloadComplete();

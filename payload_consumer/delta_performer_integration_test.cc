@@ -771,11 +771,11 @@ static void ApplyDeltaFile(bool full_kernel,
   // Update the A image in place.
   InstallPlan* install_plan = &state->install_plan;
   install_plan->hash_checks_mandatory = hash_checks_mandatory;
-  install_plan->payloads = {{.size = state->delta.size(),
-                             .metadata_size = state->metadata_size,
-                             .type = (full_kernel && full_rootfs)
-                                         ? InstallPayloadType::kFull
-                                         : InstallPayloadType::kDelta}};
+  install_plan->payload = {.size = state->delta.size(),
+                           .metadata_size = state->metadata_size,
+                           .type = (full_kernel && full_rootfs)
+                                       ? InstallPayloadType::kFull
+                                       : InstallPayloadType::kDelta};
   install_plan->source_slot = 0;
   install_plan->target_slot = 1;
 
@@ -793,15 +793,15 @@ static void ApplyDeltaFile(bool full_kernel,
       (signature_test == kSignatureGeneratedShellECKey)
           ? GetBuildArtifactsPath(kUnittestPrivateKeyECPath)
           : GetBuildArtifactsPath(kUnittestPrivateKeyPath),
-      &install_plan->payloads[0].metadata_signature));
-  ASSERT_FALSE(install_plan->payloads[0].metadata_signature.empty());
+      &install_plan->payload.metadata_signature));
+  ASSERT_FALSE(install_plan->payload.metadata_signature.empty());
 
   *performer = new DeltaPerformer(&prefs,
                                   &state->fake_boot_control_,
                                   &state->fake_hardware_,
                                   &state->mock_delegate_,
                                   install_plan,
-                                  &install_plan->payloads[0],
+                                  &install_plan->payload,
                                   false /* interactive */,
                                   "");
   string public_key_path = signature_test == kSignatureGeneratedShellECKey

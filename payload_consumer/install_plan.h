@@ -99,7 +99,7 @@ struct InstallPlan {
              app_id == that.app_id;
     }
   };
-  std::vector<Payload> payloads;
+  Payload payload;
 
   // The partition slots used for the update.
   BootControlInterface::Slot source_slot{BootControlInterface::kInvalidSlot};
