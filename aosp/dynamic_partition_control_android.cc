@@ -195,21 +195,15 @@ bool DynamicPartitionControlAndroid::MapPartitionInternal(
       .partition_name = target_partition_name,
       .force_writable = force_writable,
       .device_name = device_name};
-  bool success = false;
   if (GetVirtualAbFeatureFlag().IsEnabled() && target_supports_snapshot_ &&
       slot != source_slot_ && force_writable && ExpectMetadataMounted() &&
       !recovery_fallback_to_direct_update_) {
-    // Only target partitions are mapped with force_writable. On Virtual
-    // A/B devices, target partitions may overlap with source partitions, so
-    // they must be mapped with snapshot.
-    // One exception is when /metadata is not mounted. Fallback to
-    // CreateLogicalPartition as snapshots are not created in the first place.
-    params.timeout_ms = kMapSnapshotTimeout;
-    success = GetSnapshotManager()->MapUpdateSnapshot(params, path);
-  } else {
-    params.timeout_ms = kMapTimeout;
-    success = CreateLogicalPartition(params, path);
+    LOG(ERROR) << "Cannot map snapshotted partition writable directly with "
+                  "userspace snapshots.";
+    return false;
   }
+  params.timeout_ms = kMapTimeout;
+  bool success = CreateLogicalPartition(params, path);
 
   if (!success) {
     LOG(ERROR) << "Cannot map " << target_partition_name << " in "
