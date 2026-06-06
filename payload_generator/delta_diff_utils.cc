@@ -42,7 +42,6 @@
 #include <base/files/file_util.h>
 #include <base/format_macros.h>
 #include <android-base/stringprintf.h>
-#include <base/threading/simple_thread.h>
 #include <brillo/data_encoding.h>
 #include <bsdiff/bsdiff.h>
 #include <bsdiff/constants.h>
@@ -66,7 +65,9 @@
 #include "update_engine/payload_generator/delta_diff_generator.h"
 #include "update_engine/payload_generator/extent_ranges.h"
 #include "update_engine/payload_generator/extent_utils.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 #include "update_engine/payload_generator/xz.h"
+#include "update_engine/payload_generator/zstd_android.h"
 
 using std::list;
 using std::map;
@@ -235,8 +236,21 @@ bool BestDiffGenerator::GenerateBestDiffOperation(
                                         utils::BlocksInExtents(dst_extents_)) *
                                kBlockSize;
 
-  for (auto [op_type, limit] : diff_candidates) {
+  struct Result {
+    AnnotatedOperation aop;
+    brillo::Blob data_blob;
+    bool success = false;
+  };
+  std::vector<Result> results(diff_candidates.size());
+  std::vector<PriorityThreadPool::TaskId> tasks;
+
+  size_t i = 0;
+  for (auto candidate : diff_candidates) {
+    InstallOperation::Type op_type = candidate.first;
+    size_t limit = candidate.second;
+
     if (!config_.OperationEnabled(op_type)) {
+      i++;
       continue;
     }
 
@@ -244,6 +258,7 @@ bool BestDiffGenerator::GenerateBestDiffOperation(
     if (input_bytes > limit) {
       LOG(INFO) << op_type << " ignored, file " << aop->name
                 << " too big: " << input_bytes << " bytes";
+      i++;
       continue;
     }
 
@@ -253,21 +268,58 @@ bool BestDiffGenerator::GenerateBestDiffOperation(
       op_type = InstallOperation::BROTLI_BSDIFF;
     }
 
-    switch (op_type) {
-      case InstallOperation::SOURCE_BSDIFF:
-      case InstallOperation::BROTLI_BSDIFF:
-        TEST_AND_RETURN_FALSE(
-            TryBsdiffAndUpdateOperation(op_type, aop, data_blob));
-        break;
-      case InstallOperation::PUFFDIFF:
-        TEST_AND_RETURN_FALSE(TryPuffdiffAndUpdateOperation(aop, data_blob));
-        break;
-      case InstallOperation::ZUCCHINI:
-        TEST_AND_RETURN_FALSE(TryZucchiniAndUpdateOperation(aop, data_blob));
-        break;
-      default:
-        NOTREACHED();
+    auto& res = results[i];
+    res.aop = *aop;
+
+    tasks.push_back(PriorityThreadPool::GetInstance().AddWork(
+        [this, op_type, &res]() {
+          switch (op_type) {
+            case InstallOperation::SOURCE_BSDIFF:
+            case InstallOperation::BROTLI_BSDIFF:
+              res.success = TryBsdiffAndUpdateOperation(
+                  op_type, &res.aop, &res.data_blob);
+              break;
+            case InstallOperation::PUFFDIFF:
+              res.success =
+                  TryPuffdiffAndUpdateOperation(&res.aop, &res.data_blob);
+              break;
+            case InstallOperation::ZUCCHINI:
+              res.success =
+                  TryZucchiniAndUpdateOperation(&res.aop, &res.data_blob);
+              break;
+            default:
+              NOTREACHED();
+          }
+        },
+        input_bytes / kBlockSize));
+    i++;
+  }
+
+  if (tasks.empty()) {
+    return true;
+  }
+
+  PriorityThreadPool::GetInstance().WaitAll(tasks);
+
+  for (const auto& res : results) {
+    if (res.success) {
+      if (!res.data_blob.empty() &&
+          IsDiffOperationBetter(aop->op,
+                                data_blob->size(),
+                                res.data_blob.size(),
+                                src_extents_.size())) {
+        aop->op.CopyFrom(res.aop.op);
+        *data_blob = std::move(res.data_blob);
+      }
     }
+  }
+
+  // Populate XOR ops for the best operation if it's BSDIFF.
+  if (config_.enable_vabc_xor &&
+      (aop->op.type() == InstallOperation::SOURCE_BSDIFF ||
+       aop->op.type() == InstallOperation::BROTLI_BSDIFF)) {
+    StoreExtents(src_extents_, aop->op.mutable_src_extents());
+    diff_utils::PopulateXorOps(aop, data_blob->data(), data_blob->size());
   }
 
   return true;
@@ -299,20 +351,8 @@ bool BestDiffGenerator::TryBsdiffAndUpdateOperation(
 
   TEST_AND_RETURN_FALSE(utils::ReadFile(patch.value(), &bsdiff_delta));
   TEST_AND_RETURN_FALSE(!bsdiff_delta.empty());
-
-  InstallOperation& operation = aop->op;
-  if (IsDiffOperationBetter(operation,
-                            data_blob->size(),
-                            bsdiff_delta.size(),
-                            src_extents_.size())) {
-    // VABC XOR won't work with compressed files just yet.
-    if (config_.enable_vabc_xor) {
-      StoreExtents(src_extents_, operation.mutable_src_extents());
-      diff_utils::PopulateXorOps(aop, bsdiff_delta);
-    }
-    operation.set_type(operation_type);
-    *data_blob = std::move(bsdiff_delta);
-  }
+  *data_blob = std::move(bsdiff_delta);
+  aop->op.set_type(operation_type);
   return true;
 }
 
@@ -331,15 +371,8 @@ bool BestDiffGenerator::TryPuffdiffAndUpdateOperation(AnnotatedOperation* aop,
                                            temp_file.path(),
                                            &puffdiff_delta));
     TEST_AND_RETURN_FALSE(!puffdiff_delta.empty());
-
-    InstallOperation& operation = aop->op;
-    if (IsDiffOperationBetter(operation,
-                              data_blob->size(),
-                              puffdiff_delta.size(),
-                              src_extents_.size())) {
-      operation.set_type(InstallOperation::PUFFDIFF);
-      *data_blob = std::move(puffdiff_delta);
-    }
+    *data_blob = std::move(puffdiff_delta);
+    aop->op.set_type(InstallOperation::PUFFDIFF);
   }
   return true;
 }
@@ -377,110 +410,46 @@ bool BestDiffGenerator::TryZucchiniAndUpdateOperation(AnnotatedOperation* aop,
   TEST_AND_RETURN_FALSE(puffin::BrotliEncode(
       zucchini_delta.data(), zucchini_delta.size(), &compressed_delta));
 
-  InstallOperation& operation = aop->op;
-  if (IsDiffOperationBetter(operation,
-                            data_blob->size(),
-                            compressed_delta.size(),
-                            src_extents_.size())) {
-    operation.set_type(InstallOperation::ZUCCHINI);
-    *data_blob = std::move(compressed_delta);
-  }
-
+  *data_blob = std::move(compressed_delta);
+  aop->op.set_type(InstallOperation::ZUCCHINI);
   return true;
 }
 
-// This class encapsulates a file delta processing thread work. The
-// processor computes the delta between the source and target files;
-// and write the compressed delta to the blob.
-class FileDeltaProcessor : public base::DelegateSimpleThread::Delegate {
- public:
-  FileDeltaProcessor(const string& old_part,
-                     const string& new_part,
-                     const PayloadGenerationConfig& config,
-                     const File& old_extents,
-                     const File& new_extents,
-                     const string& name,
-                     ssize_t chunk_blocks,
-                     BlobFileWriter* blob_file)
-      : old_part_(old_part),
-        new_part_(new_part),
-        config_(config),
-        old_extents_(old_extents),
-        new_extents_(new_extents),
-        new_extents_blocks_(utils::BlocksInExtents(new_extents.extents)),
-        name_(name),
-        chunk_blocks_(chunk_blocks),
-        blob_file_(blob_file) {}
-
-  bool operator>(const FileDeltaProcessor& other) const {
-    return new_extents_blocks_ > other.new_extents_blocks_;
-  }
-
-  ~FileDeltaProcessor() override = default;
-
-  // Overrides DelegateSimpleThread::Delegate.
-  // Calculate the list of operations and write their corresponding deltas to
-  // the blob_file.
-  void Run() override;
-
-  // Merge each file processor's ops list to aops.
-  bool MergeOperation(vector<AnnotatedOperation>* aops);
-
- private:
-  const string& old_part_;  // NOLINT(runtime/member_string_references)
-  const string& new_part_;  // NOLINT(runtime/member_string_references)
-  const PayloadGenerationConfig& config_;
-
-  // The block ranges of the old/new file within the src/tgt image
-  const File old_extents_;
-  const File new_extents_;
-  const size_t new_extents_blocks_;
-  const string name_;
-  // Block limit of one aop.
-  const ssize_t chunk_blocks_;
-  BlobFileWriter* blob_file_;
-
-  // The list of ops to reach the new file from the old file.
-  vector<AnnotatedOperation> file_aops_;
-
-  bool failed_ = false;
-
-  DISALLOW_COPY_AND_ASSIGN(FileDeltaProcessor);
-};
-
-void FileDeltaProcessor::Run() {
-  TEST_AND_RETURN(blob_file_ != nullptr);
+bool ProcessFileDelta(const string& old_part,
+                      const string& new_part,
+                      const PayloadGenerationConfig& config,
+                      const FilesystemInterface::File& old_extents,
+                      const FilesystemInterface::File& new_extents,
+                      const string& name,
+                      ssize_t chunk_blocks,
+                      BlobFileWriter* blob_file,
+                      vector<AnnotatedOperation>* file_aops) {
+  TEST_AND_RETURN_FALSE(blob_file != nullptr);
   base::TimeTicks start = base::TimeTicks::Now();
 
-  if (!DeltaReadFile(&file_aops_,
-                     old_part_,
-                     new_part_,
-                     old_extents_,
-                     new_extents_,
-                     chunk_blocks_,
-                     config_,
-                     blob_file_)) {
-    LOG(ERROR) << "Failed to generate delta for " << name_ << " ("
-               << new_extents_blocks_ << " blocks)";
-    failed_ = true;
-    return;
+  if (!diff_utils::DeltaReadFile(file_aops,
+                                 old_part,
+                                 new_part,
+                                 old_extents,
+                                 new_extents,
+                                 chunk_blocks,
+                                 config,
+                                 blob_file)) {
+    LOG(ERROR) << "Failed to generate delta for " << name << " ("
+               << utils::BlocksInExtents(new_extents.extents) << " blocks)";
+    return false;
   }
 
   if (!ABGenerator::FragmentOperations(
-          config_.version, &file_aops_, new_part_, blob_file_)) {
-    LOG(ERROR) << "Failed to fragment operations for " << name_;
-    failed_ = true;
-    return;
+          config.version, file_aops, new_part, blob_file)) {
+    LOG(ERROR) << "Failed to fragment operations for " << name;
+    return false;
   }
 
-  LOG(INFO) << "Encoded file " << name_ << " (" << new_extents_blocks_
-            << " blocks) in " << (base::TimeTicks::Now() - start);
-}
-
-bool FileDeltaProcessor::MergeOperation(vector<AnnotatedOperation>* aops) {
-  if (failed_)
-    return false;
-  std::move(file_aops_.begin(), file_aops_.end(), std::back_inserter(*aops));
+  LOG(INFO) << "Encoded file " << name << " ("
+            << utils::BlocksInExtents(new_extents.extents) << " blocks) in "
+            << (base::TimeTicks::Now() - start) << " as "
+            << InstallOperationTypeName((*file_aops)[0].op.type());
   return true;
 }
 
@@ -591,7 +560,28 @@ bool DeltaReadPartition(vector<AnnotatedOperation>* aops,
       old_files_map[file.name] = file;
   }
 
-  list<FileDeltaProcessor> file_delta_processors;
+  struct FileTask {
+    FilesystemInterface::File old_file;
+    FilesystemInterface::File new_file;
+    string name;
+    ssize_t chunk_blocks;
+    vector<AnnotatedOperation> file_aops;
+    bool success = false;
+    size_t new_extents_blocks;
+
+    FileTask(FilesystemInterface::File o,
+             FilesystemInterface::File n,
+             string nm,
+             ssize_t cb)
+        : old_file(std::move(o)),
+          new_file(std::move(n)),
+          name(std::move(nm)),
+          chunk_blocks(cb) {
+      new_extents_blocks = utils::BlocksInExtents(new_file.extents);
+    }
+  };
+
+  std::vector<FileTask> file_tasks;
 
   // The processing is very straightforward here, we generate operations for
   // every file (and pseudo-file such as the metadata) in the new filesystem
@@ -633,14 +623,10 @@ bool DeltaReadPartition(vector<AnnotatedOperation>* aops,
     // whatsoever.
     auto filtered_new_file = new_file;
     filtered_new_file.extents = RemoveDuplicateBlocks(new_file_extents);
-    file_delta_processors.emplace_back(old_part.path,
-                                       new_part.path,
-                                       config,
-                                       std::move(old_file),
-                                       std::move(filtered_new_file),
-                                       new_file.name,  // operation name
-                                       hard_chunk_blocks,
-                                       blob_file);
+    file_tasks.emplace_back(std::move(old_file),
+                            std::move(filtered_new_file),
+                            new_file.name,
+                            hard_chunk_blocks);
   }
   // Process all the blocks not included in any file. We provided all the unused
   // blocks in the old partition as available data.
@@ -664,41 +650,45 @@ bool DeltaReadPartition(vector<AnnotatedOperation>* aops,
     old_file.extents = old_unvisited;
     File new_file;
     new_file.extents = RemoveDuplicateBlocks(new_unvisited);
-    file_delta_processors.emplace_back(old_part.path,
-                                       new_part.path,
-                                       config,
-                                       old_file,
-                                       new_file,
-                                       "<non-file-data>",  // operation name
-                                       soft_chunk_blocks,
-                                       blob_file);
+    file_tasks.emplace_back(std::move(old_file),
+                            std::move(new_file),
+                            "<non-file-data>",
+                            soft_chunk_blocks);
   }
-
-  size_t max_threads = GetMaxThreads();
-
-  if (config.max_threads > 0 && config.max_threads < max_threads) {
-    max_threads = config.max_threads;
-  }
-  LOG(INFO) << "Using " << max_threads << " threads to process "
-            << file_delta_processors.size() << " files on partition "
-            << old_part.name;
 
   // Sort the files in descending order based on number of new blocks to make
   // sure we start the largest ones first.
-  if (file_delta_processors.size() > max_threads) {
-    file_delta_processors.sort(std::greater<FileDeltaProcessor>());
-  }
+  std::sort(file_tasks.begin(),
+            file_tasks.end(),
+            [](const FileTask& a, const FileTask& b) {
+              return a.new_extents_blocks > b.new_extents_blocks;
+            });
 
-  base::DelegateSimpleThreadPool thread_pool("incremental-update-generator",
-                                             max_threads);
-  thread_pool.Start();
-  for (auto& processor : file_delta_processors) {
-    thread_pool.AddWork(&processor);
-  }
-  thread_pool.JoinAll();
+  PriorityThreadPool& thread_pool = PriorityThreadPool::GetInstance();
+  std::vector<PriorityThreadPool::TaskId> tasks;
 
-  for (auto& processor : file_delta_processors) {
-    TEST_AND_RETURN_FALSE(processor.MergeOperation(aops));
+  for (auto& task : file_tasks) {
+    tasks.push_back(thread_pool.AddWork(
+        [&old_part, &new_part, &config, blob_file, &task]() {
+          task.success = ProcessFileDelta(old_part.path,
+                                          new_part.path,
+                                          config,
+                                          task.old_file,
+                                          task.new_file,
+                                          task.name,
+                                          task.chunk_blocks,
+                                          blob_file,
+                                          &task.file_aops);
+        },
+        task.new_extents_blocks));
+  }
+  thread_pool.WaitAll(tasks);
+
+  for (auto& task : file_tasks) {
+    TEST_AND_RETURN_FALSE(task.success);
+    aops->insert(aops->end(),
+                 std::make_move_iterator(task.file_aops.begin()),
+                 std::make_move_iterator(task.file_aops.end()));
   }
 
   return true;
@@ -865,9 +855,10 @@ bool DeltaReadFile(std::vector<AnnotatedOperation>* aops,
   const auto& new_extents = new_file.extents;
   const auto& name = new_file.name;
 
-  brillo::Blob data;
-
   uint64_t total_blocks = utils::BlocksInExtents(new_extents);
+  if (total_blocks == 0)
+    return true;
+
   if (chunk_blocks == 0) {
     LOG(ERROR) << "Invalid number of chunk_blocks. Cannot be 0.";
     return false;
@@ -876,46 +867,77 @@ bool DeltaReadFile(std::vector<AnnotatedOperation>* aops,
   if (chunk_blocks == -1)
     chunk_blocks = total_blocks;
 
-  for (uint64_t block_offset = 0; block_offset < total_blocks;
-       block_offset += chunk_blocks) {
-    // Split the old/new file in the same chunks. Note that this could drop
-    // some information from the old file used for the new chunk. If the old
-    // file is smaller (or even empty when there's no old file) the chunk will
-    // also be empty.
-    vector<Extent> old_extents_chunk =
-        ExtentsSublist(old_extents, block_offset, chunk_blocks);
-    vector<Extent> new_extents_chunk =
-        ExtentsSublist(new_extents, block_offset, chunk_blocks);
-    NormalizeExtents(&old_extents_chunk);
-    NormalizeExtents(&new_extents_chunk);
-
-    // Now, insert into the list of operations.
+  struct ChunkResult {
     AnnotatedOperation aop;
-    aop.name = new_file.name;
-    TEST_AND_RETURN_FALSE(ReadExtentsToDiff(old_part,
-                                            new_part,
-                                            old_extents_chunk,
-                                            new_extents_chunk,
-                                            old_file,
-                                            new_file,
-                                            config,
-                                            &data,
-                                            &aop));
+    brillo::Blob data;
+    bool success = false;
+  };
+  size_t num_chunks = (total_blocks + chunk_blocks - 1) / chunk_blocks;
+  vector<ChunkResult> results(num_chunks);
+  vector<PriorityThreadPool::TaskId> tasks;
 
-    // Check if the operation writes nothing.
-    if (aop.op.dst_extents_size() == 0) {
-      LOG(ERROR) << "Empty non-MOVE operation";
-      return false;
-    }
+  for (size_t i = 0; i < num_chunks; i++) {
+    uint64_t block_offset = i * chunk_blocks;
+    auto& res = results[i];
+    tasks.push_back(PriorityThreadPool::GetInstance().AddWork(
+        [&old_part,
+         &new_part,
+         &old_file,
+         &new_file,
+         &config,
+         &old_extents,
+         &new_extents,
+         &name,
+         block_offset,
+         chunk_blocks,
+         total_blocks,
+         &res]() {
+          // Split the old/new file in the same chunks. Note that this could
+          // drop some information from the old file used for the new chunk. If
+          // the old file is smaller (or even empty when there's no old file)
+          // the chunk will also be empty.
+          vector<Extent> old_extents_chunk =
+              ExtentsSublist(old_extents, block_offset, chunk_blocks);
+          vector<Extent> new_extents_chunk =
+              ExtentsSublist(new_extents, block_offset, chunk_blocks);
+          NormalizeExtents(&old_extents_chunk);
+          NormalizeExtents(&new_extents_chunk);
 
-    if (static_cast<uint64_t>(chunk_blocks) < total_blocks) {
-      aop.name = android::base::StringPrintf(
-          "%s:%" PRIu64, name.c_str(), block_offset / chunk_blocks);
-    }
+          res.aop.name = new_file.name;
+          res.success = ReadExtentsToDiff(old_part,
+                                          new_part,
+                                          old_extents_chunk,
+                                          new_extents_chunk,
+                                          old_file,
+                                          new_file,
+                                          config,
+                                          &res.data,
+                                          &res.aop);
+          if (!res.success) {
+            return;
+          }
 
+          // Check if the operation writes nothing.
+          if (res.aop.op.dst_extents_size() == 0) {
+            LOG(ERROR) << "Empty non-MOVE operation";
+            res.success = false;
+            return;
+          }
+
+          if (static_cast<uint64_t>(chunk_blocks) < total_blocks) {
+            res.aop.name = android::base::StringPrintf(
+                "%s:%" PRIu64, name.c_str(), block_offset / chunk_blocks);
+          }
+        },
+        chunk_blocks));
+  }
+  PriorityThreadPool::GetInstance().WaitAll(tasks);
+
+  for (auto& res : results) {
+    TEST_AND_RETURN_FALSE(res.success);
     // Write the data
-    TEST_AND_RETURN_FALSE(aop.SetOperationBlob(data, blob_file));
-    aops->emplace_back(aop);
+    TEST_AND_RETURN_FALSE(res.aop.SetOperationBlob(res.data, blob_file));
+    aops->emplace_back(std::move(res.aop));
   }
   return true;
 }
@@ -923,7 +945,9 @@ bool DeltaReadFile(std::vector<AnnotatedOperation>* aops,
 bool GenerateBestFullOperation(const brillo::Blob& new_data,
                                const PayloadVersion& version,
                                brillo::Blob* out_blob,
-                               InstallOperation::Type* out_type) {
+                               InstallOperation::Type* out_type,
+                               bool enable_replace_zstd,
+                               bool disable_replace_compression) {
   if (new_data.empty())
     return false;
 
@@ -938,32 +962,52 @@ bool GenerateBestFullOperation(const brillo::Blob& new_data,
   }
 
   bool out_blob_set = false;
-
-  // Try compressing |new_data| with xz first.
-  if (version.OperationAllowed(InstallOperation::REPLACE_XZ)) {
-    brillo::Blob new_data_xz;
-    if (XzCompress(new_data, &new_data_xz) && !new_data_xz.empty()) {
-      *out_type = InstallOperation::REPLACE_XZ;
-      *out_blob = std::move(new_data_xz);
-      out_blob_set = true;
+  size_t zstd_size = 0, bz_size = 0;
+  // Try compression schemes only if not explicitly disabled
+  if (!disable_replace_compression) {
+    if (enable_replace_zstd) {
+      // Try compressing it with zstd.
+      if (version.OperationAllowed(InstallOperation::REPLACE_ZSTD)) {
+        brillo::Blob new_data_zstd;
+        if (ZstdCompress(new_data, &new_data_zstd) && !new_data_zstd.empty()) {
+          zstd_size = new_data_zstd.size();
+          if (!out_blob_set || out_blob->size() > zstd_size) {
+            *out_type = InstallOperation::REPLACE_ZSTD;
+            *out_blob = std::move(new_data_zstd);
+            out_blob_set = true;
+          }
+        }
+      }
+    } else {
+      // Try compressing |new_data| with xz first.
+      if (version.OperationAllowed(InstallOperation::REPLACE_XZ)) {
+        brillo::Blob new_data_xz;
+        if (XzCompress(new_data, &new_data_xz) && !new_data_xz.empty()) {
+          *out_type = InstallOperation::REPLACE_XZ;
+          *out_blob = std::move(new_data_xz);
+          out_blob_set = true;
+        }
+      }
+      // Try compressing it with bzip2.
+      if (version.OperationAllowed(InstallOperation::REPLACE_BZ)) {
+        brillo::Blob new_data_bz;
+        // TODO(deymo): Implement some heuristic to determine if it is worth
+        // trying to compress the blob with bzip2 if we already have a good
+        // REPLACE_XZ.
+        if (BzipCompress(new_data, &new_data_bz) && !new_data_bz.empty()) {
+          bz_size = new_data_bz.size();
+          if (!out_blob_set || out_blob->size() > bz_size) {
+            // A REPLACE_BZ is better or nothing else was set.
+            *out_type = InstallOperation::REPLACE_BZ;
+            *out_blob = std::move(new_data_bz);
+            out_blob_set = true;
+          }
+        }
+      }
     }
   }
-
-  // Try compressing it with bzip2.
-  if (version.OperationAllowed(InstallOperation::REPLACE_BZ)) {
-    brillo::Blob new_data_bz;
-    // TODO(deymo): Implement some heuristic to determine if it is worth trying
-    // to compress the blob with bzip2 if we already have a good REPLACE_XZ.
-    if (BzipCompress(new_data, &new_data_bz) && !new_data_bz.empty() &&
-        (!out_blob_set || out_blob->size() > new_data_bz.size())) {
-      // A REPLACE_BZ is better or nothing else was set.
-      *out_type = InstallOperation::REPLACE_BZ;
-      *out_blob = std::move(new_data_bz);
-      out_blob_set = true;
-    }
-  }
-
-  // If nothing else worked or it was badly compressed we try a REPLACE.
+  // If nothing else worked or it was badly compressed (or compression was
+  // disabled) we try a REPLACE.
   if (!out_blob_set || out_blob->size() >= new_data.size()) {
     *out_type = InstallOperation::REPLACE;
     // This needs to make a copy of the data in the case bzip or xz didn't
@@ -971,6 +1015,7 @@ bool GenerateBestFullOperation(const brillo::Blob& new_data,
     // low.
     *out_blob = new_data;
   }
+
   return true;
 }
 
@@ -1076,7 +1121,12 @@ bool ReadExtentsToDiff(const string& old_part,
   // old_data.
   InstallOperation::Type op_type{};
   TEST_AND_RETURN_FALSE(
-      GenerateBestFullOperation(new_data, version, &data_blob, &op_type));
+      GenerateBestFullOperation(new_data,
+                                version,
+                                &data_blob,
+                                &op_type,
+                                config.enable_replace_zstd,
+                                config.disable_replace_compression));
   operation.set_type(op_type);
 
   if (blocks_to_read > 0) {
@@ -1140,7 +1190,8 @@ bool ReadExtentsToDiff(const string& old_part,
 bool IsAReplaceOperation(InstallOperation::Type op_type) {
   return (op_type == InstallOperation::REPLACE ||
           op_type == InstallOperation::REPLACE_BZ ||
-          op_type == InstallOperation::REPLACE_XZ);
+          op_type == InstallOperation::REPLACE_XZ ||
+          op_type == InstallOperation::REPLACE_ZSTD);
 }
 
 bool IsNoSourceOperation(InstallOperation::Type op_type) {

@@ -28,6 +28,7 @@
 #include <base/strings/string_split.h>
 #include <brillo/key_value_store.h>
 #include <brillo/message_loops/base_message_loop.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <xz.h>
 #include <gflags/gflags.h>
@@ -42,9 +43,11 @@
 #include "update_engine/payload_consumer/filesystem_verifier_action.h"
 #include "update_engine/payload_consumer/payload_constants.h"
 #include "update_engine/payload_generator/delta_diff_generator.h"
+#include "update_engine/payload_generator/delta_diff_utils.h"
 #include "update_engine/payload_generator/payload_generation_config.h"
 #include "update_engine/payload_generator/payload_properties.h"
 #include "update_engine/payload_generator/payload_signer.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 #include "update_engine/payload_generator/xz.h"
 #include "update_engine/update_metadata.pb.h"
 
@@ -454,6 +457,14 @@ DEFINE_bool(
     true,
     "Whether to enable zucchini feature when processing executable files.");
 
+DEFINE_bool(enable_replace_zstd,
+            false,
+            "Whether to use zstd for REPLACE operations.");
+
+DEFINE_bool(disable_replace_compression,
+            false,
+            "Whether to disable compression for REPLACE operations.");
+
 DEFINE_string(erofs_compression_param,
               "",
               "Compression parameter passed to mkfs.erofs's -z option. "
@@ -521,6 +532,12 @@ int Main(int argc, char** argv) {
 
   // Initialize the Xz compressor.
   XzCompressInit();
+
+  size_t max_threads = diff_utils::GetMaxThreads();
+  if (FLAGS_max_threads > 0) {
+    max_threads = FLAGS_max_threads;
+  }
+  PriorityThreadPool::GetInstance().Init(max_threads);
 
   if (!FLAGS_out_maximum_signature_size_file.empty()) {
     LOG_IF(FATAL, FLAGS_private_key.empty())
@@ -617,6 +634,9 @@ int Main(int argc, char** argv) {
   payload_config.enable_lz4diff = FLAGS_enable_lz4diff;
   payload_config.enable_zucchini = FLAGS_enable_zucchini;
   payload_config.enable_puffdiff = FLAGS_enable_puffdiff;
+  payload_config.enable_replace_zstd = FLAGS_enable_replace_zstd;
+  payload_config.disable_replace_compression =
+      FLAGS_disable_replace_compression;
 
   payload_config.ParseCompressorTypes(FLAGS_compressor_types);
 
@@ -817,5 +837,10 @@ int Main(int argc, char** argv) {
 }  // namespace chromeos_update_engine
 
 int main(int argc, char** argv) {
-  return chromeos_update_engine::Main(argc, argv);
+  int result = chromeos_update_engine::Main(argc, argv);
+  struct rusage usage{};
+  if (getrusage(RUSAGE_SELF, &usage) == 0) {
+    LOG(INFO) << "Peak memory usage: " << usage.ru_maxrss / 1024.0f << " MiB";
+  }
+  return result;
 }

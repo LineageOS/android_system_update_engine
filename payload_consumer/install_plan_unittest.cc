@@ -17,13 +17,44 @@
 #include <gtest/gtest.h>
 
 #include "update_engine/payload_consumer/install_plan.h"
+#include "update_engine/common/fake_boot_control.h"
+#include "update_engine/update_metadata.pb.h"
 
 namespace chromeos_update_engine {
+
+TEST(InstallPlanTest, DuplicatePartitionReplacementTest) {
+  FakeBootControl fake_boot_control;
+  InstallPlan install_plan;
+  PartitionUpdate part;
+  part.set_partition_name("system");
+  part.mutable_new_partition_info()->set_size(4096);
+  part.mutable_new_partition_info()->set_hash("hash1");
+
+  std::vector<PartitionUpdate> partitions = {part};
+  ErrorCode error{};
+
+  // First call should add one partition
+  ASSERT_TRUE(install_plan.ParsePartitions(
+      partitions, &fake_boot_control, 4096, &error));
+  ASSERT_EQ(install_plan.partitions.size(), 1UL);
+  ASSERT_EQ(install_plan.partitions[0].name, "system");
+  ASSERT_EQ(install_plan.partitions[0].target_hash,
+            brillo::Blob({'h', 'a', 's', 'h', '1'}));
+
+  // Second call with same partition name but different info should REPLACE it
+  part.mutable_new_partition_info()->set_hash("hash2");
+  partitions = {part};
+  ASSERT_TRUE(install_plan.ParsePartitions(
+      partitions, &fake_boot_control, 4096, &error));
+  ASSERT_EQ(install_plan.partitions.size(), 1UL);
+  ASSERT_EQ(install_plan.partitions[0].name, "system");
+  ASSERT_EQ(install_plan.partitions[0].target_hash,
+            brillo::Blob({'h', 'a', 's', 'h', '2'}));
+}
 
 TEST(InstallPlanTest, Dump) {
   InstallPlan install_plan;
   install_plan.download_url = "foo-download-url";
-  install_plan.version = "foo-version";
   install_plan.payloads = {{
       .payload_urls = {"url1", "url2"},
       .metadata_signature = "foo-signature",
@@ -46,7 +77,6 @@ TEST(InstallPlanTest, Dump) {
 
   EXPECT_EQ(install_plan.ToString(),
             R"(type: new_update
-version: foo-version
 source_slot: INVALID
 target_slot: INVALID
 initial url: foo-download-url

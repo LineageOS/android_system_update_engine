@@ -237,7 +237,7 @@ struct PayloadGenerationConfig {
   // operations. On the other hand, splitting BSDIFF operations impacts the
   // payload size since it is not possible to use the redundancy *between*
   // chunks.
-  size_t soft_chunk_size = 2 * 1024 * 1024;
+  size_t soft_chunk_size = 8 * 1024 * 1024;
 
   // TODO(deymo): Remove the block_size member and maybe replace it with a
   // minimum alignment size for blocks (if needed). Algorithms should be able to
@@ -263,6 +263,12 @@ struct PayloadGenerationConfig {
 
   // Whether to enable puffdiff ops
   bool enable_puffdiff = true;
+
+  // Whether to use zstd for REPLACE operations.
+  bool enable_replace_zstd = false;
+
+  // Whether to disable compression for REPLACE operations.
+  bool disable_replace_compression = false;
 
   std::string security_patch_level;
 

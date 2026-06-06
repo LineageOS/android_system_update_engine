@@ -18,6 +18,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <memory>
+#include <string>
 #include <utility>
 
 #include <android-base/parseint.h>
@@ -35,7 +37,6 @@
 #include "update_engine/payload_generator/ext2_filesystem.h"
 #include "update_engine/payload_generator/mapfile_filesystem.h"
 #include "update_engine/payload_generator/raw_filesystem.h"
-#include "update_engine/payload_generator/squashfs_filesystem.h"
 #include "update_engine/update_metadata.pb.h"
 
 using std::string;
@@ -106,13 +107,6 @@ bool PartitionConfig::OpenFilesystem() {
     return true;
   }
 
-  fs_interface = SquashfsFilesystem::CreateFromFile(path,
-                                                    /*extract_deflates=*/true);
-  if (fs_interface) {
-    TEST_AND_RETURN_FALSE(fs_interface->GetBlockSize() == kBlockSize);
-    return true;
-  }
-
   // Fall back to a RAW filesystem.
   TEST_AND_RETURN_FALSE(size % kBlockSize == 0);
   fs_interface = RawFilesystem::Create(
@@ -151,6 +145,33 @@ bool ImageConfig::LoadPostInstallConfig(const brillo::KeyValueStore& store) {
   if (!found_postinstall) {
     LOG(ERROR) << "No valid postinstall config found.";
     return false;
+  }
+  return true;
+}
+
+bool LoadSuperBlockDeviceList(const brillo::KeyValueStore& store,
+                              DynamicPartitionMetadata* metadata) {
+  string block_devices_str;
+  if (!store.GetString("super_block_devices", &block_devices_str)) {
+    LOG(WARNING) << "Dynamic partition info missing super_block_devices.";
+    return true;
+  }
+  auto device_names = brillo::string_utils::Split(block_devices_str, " ");
+  for (const auto& dev_name : device_names) {
+    string size_str;
+    uint64_t dev_size{};
+    if (!store.GetString("super_" + dev_name + "_device_size", &size_str)) {
+      LOG(ERROR) << "Missing super_" << dev_name + "_device_size";
+      return false;
+    }
+    if (!android::base::ParseUint(size_str, &dev_size)) {
+      LOG(ERROR) << "block size for " << dev_name << " = " << size_str
+                 << " is not an integer.";
+      return false;
+    }
+    auto* bd = metadata->add_block_devices();
+    bd->set_name(dev_name);
+    bd->set_size(dev_size);
   }
   return true;
 }
@@ -238,7 +259,15 @@ bool ImageConfig::LoadDynamicPartitionMetadata(
                               (compression_factor_value - 1)),
              0);
     metadata->set_compression_factor(compression_factor_value);
+
+    bool disable_ublk = false;
+    if (store.GetBoolean("disable_ublk", &disable_ublk) && disable_ublk) {
+      LOG(INFO) << "Setting disable_ublk as requested";
+      metadata->set_disable_ublk(disable_ublk);
+    }
   }
+  TEST_AND_RETURN_FALSE(LoadSuperBlockDeviceList(store, metadata.get()));
+
   dynamic_partition_metadata = std::move(metadata);
   return true;
 }
@@ -291,7 +320,8 @@ bool PayloadVersion::Validate() const {
                         minor == kVerityMinorPayloadVersion ||
                         minor == kPartialUpdateMinorPayloadVersion ||
                         minor == kZucchiniMinorPayloadVersion ||
-                        minor == kLZ4DIFFMinorPayloadVersion);
+                        minor == kLZ4DIFFMinorPayloadVersion ||
+                        minor == kZstdMinorPayloadVersion);
   return true;
 }
 
@@ -305,7 +335,6 @@ bool PayloadVersion::OperationAllowed(InstallOperation::Type operation) const {
       // These operations are included minor version 3 or newer and full
       // payloads.
       return true;
-
     case InstallOperation::ZERO:
     case InstallOperation::DISCARD:
       // The implementation of these operations had a bug in earlier versions
@@ -328,6 +357,11 @@ bool PayloadVersion::OperationAllowed(InstallOperation::Type operation) const {
     case InstallOperation::LZ4DIFF_BSDIFF:
     case InstallOperation::LZ4DIFF_PUFFDIFF:
       return minor >= kLZ4DIFFMinorPayloadVersion;
+      // We support REPLACE_ZSTD for full OTA if explicitly enabled
+      // in which case minor version is 0 or for replace during incremental
+      // OTA for which we can check the minor version
+    case InstallOperation::REPLACE_ZSTD:
+      return minor == 0 || minor >= kZstdMinorPayloadVersion;
 
     case InstallOperation::MOVE:
     case InstallOperation::BSDIFF:
@@ -360,7 +394,7 @@ bool PayloadGenerationConfig::Validate() const {
     TEST_AND_RETURN_FALSE(source.ValidateIsEmpty());
   }
 
-  // In all cases, the target image must exists.
+  // In all cases, the target image must exist.
   for (const PartitionConfig& part : target.partitions) {
     TEST_AND_RETURN_FALSE(part.ValidateExists());
     TEST_AND_RETURN_FALSE(part.size % block_size == 0);

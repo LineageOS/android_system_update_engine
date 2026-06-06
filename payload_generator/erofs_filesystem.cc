@@ -16,6 +16,9 @@
 
 #include "update_engine/payload_generator/erofs_filesystem.h"
 
+// clang emits an error when c++23 is used and code uses `typeof`
+#define typeof decltype
+
 #include <endian.h>
 #include <fcntl.h>
 #include <time.h>
@@ -91,7 +94,7 @@ static void FillExtentInfo(FilesystemInterface::File* p_file,
 
   auto& compressed_blocks = file.compressed_file_info.blocks;
   auto last_pa = block.m_pa;
-  auto last_plen = 0;
+  uint64_t last_plen = 0;
   while (block.m_la < inode->i_size) {
     auto error = ErofsMapBlocks(inode, &block, EROFS_GET_BLOCKS_FIEMAP);
     DEFER {

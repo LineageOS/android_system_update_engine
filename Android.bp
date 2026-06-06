@@ -192,11 +192,9 @@ cc_defaults {
         "libbz",
         "libbspatch",
         "libbrotli",
-        "libfec_rs",
         "libpuffpatch",
         "libverity_tree",
         "libsnapshot_cow",
-        "libbrotli",
         "libz",
         "libpayload_extent_ranges",
         "libpayload_extent_utils",
@@ -209,6 +207,7 @@ cc_defaults {
         "libbase",
         "libcrypto",
         "libfec",
+        "libfec_rs",
         "liblz4",
         "libziparchive",
     ],
@@ -281,6 +280,7 @@ cc_defaults {
         "payload_consumer/verified_source_fd.cc",
         "payload_consumer/verity_writer_android.cc",
         "payload_consumer/xz_extent_writer.cc",
+        "payload_consumer/zstd_extent_writer.cc",
         "payload_consumer/fec_file_descriptor.cc",
         "payload_consumer/partition_update_generator_android.cc",
         "update_status_utils.cc",
@@ -576,6 +576,17 @@ cc_library_static {
     ],
 }
 
+cc_library_static {
+    name: "libupdate_engine_android_nonetd",
+    defaults: [
+        "libupdate_engine_android_defaults",
+        "libupdate_engine_android_exports",
+    ],
+    exclude_srcs: ["aosp/network_selector_android.cc"],
+    srcs: ["common/network_selector_stub.cc"],
+    exclude_shared_libs: ["libandroid_net"],
+}
+
 // update_engine (type: executable)
 // ========================================================
 // update_engine daemon.
@@ -637,6 +648,45 @@ cc_binary {
         "common/metrics_reporter_stub.cc",
     ],
     init_rc: ["update_engine_nostats.rc"],
+}
+
+// update_engine_nonetd (type: executable)
+// ========================================================
+// update_engine daemon version without the stats integration and dependency on libandroid_net.
+// For devices without netd.
+cc_binary {
+    name: "update_engine_nonetd",
+    defaults: [
+        "ue_defaults",
+        "libupdate_engine_android_exports",
+    ],
+
+    static_libs: [
+        "libupdate_engine_android_nonetd",
+        "libgflags",
+        "libupdate_engine_boot_control_nostats",
+    ],
+    required: [
+        "cacerts",
+        "otacerts",
+    ],
+
+    exclude_static_libs: [
+        "libstatslog_ue",
+        "libupdate_engine_boot_control",
+    ],
+
+    exclude_shared_libs: [
+        "libstatssocket",
+        "libandroid_net",
+    ],
+
+    cflags: ["-DUE_DISABLE_STATS"],
+    srcs: [
+        "main.cc",
+        "common/metrics_reporter_stub.cc",
+    ],
+    init_rc: ["update_engine_nonetd.rc"],
 }
 
 // update_engine_sideload (type: executable)
@@ -914,8 +964,8 @@ cc_library_static {
         "payload_generator/payload_properties.cc",
         "payload_generator/payload_signer.cc",
         "payload_generator/raw_filesystem.cc",
-        "payload_generator/squashfs_filesystem.cc",
         "payload_generator/xz_android.cc",
+        "payload_generator/zstd_android.cc",
     ],
 }
 
@@ -1088,10 +1138,10 @@ filegroup {
         "payload_generator/payload_generation_config_unittest.cc",
         "payload_generator/payload_properties_unittest.cc",
         "payload_generator/payload_signer_unittest.cc",
-        "payload_generator/squashfs_filesystem_unittest.cc",
         "payload_generator/zip_unittest.cc",
         "payload_consumer/verity_writer_android_unittest.cc",
         "payload_consumer/xz_extent_writer_unittest.cc",
+        "payload_consumer/zstd_extent_writer_unittest.cc",
         "testrunner.cc",
     ],
 }
@@ -1457,9 +1507,6 @@ cc_binary_host {
         "libsparse",
         "update_metadata-protos",
     ],
-    required: [
-        "unsquashfs",
-    ],
 }
 
 cc_fuzz {
@@ -1479,7 +1526,6 @@ cc_fuzz {
         "aosp/metrics_reporter_android.cc",
     ],
     fuzz_config: {
-        triage_assignee: "waghpawan@google.com",
         cc: [
             "elsk@google.com",
             "zhangkelvin@google.com",

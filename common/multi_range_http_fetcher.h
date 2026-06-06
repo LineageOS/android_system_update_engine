@@ -57,8 +57,8 @@ class MultiRangeHttpFetcher : public HttpFetcher, public HttpFetcherDelegate {
 
   void ClearRanges() { ranges_.clear(); }
 
-  void AddRange(off64_t offset, size_t size) {
-    CHECK_GT(size, static_cast<size_t>(0));
+  void AddRange(off64_t offset, uint64_t size) {
+    CHECK_GT(size, static_cast<uint64_t>(0));
     ranges_.push_back(Range(offset, size));
   }
 
@@ -67,7 +67,7 @@ class MultiRangeHttpFetcher : public HttpFetcher, public HttpFetcherDelegate {
   // HttpFetcher overrides.
   void SetOffset(off64_t offset) override;
 
-  void SetLength(size_t length) override {}  // unsupported
+  void SetLength(uint64_t length) override {}  // unsupported
   void UnsetLength() override {}
 
   // Begins the transfer to the specified URL.
@@ -106,7 +106,7 @@ class MultiRangeHttpFetcher : public HttpFetcher, public HttpFetcherDelegate {
     base_fetcher_->SetProxies(proxies);
   }
 
-  inline size_t GetBytesDownloaded() override {
+  inline uint64_t GetBytesDownloaded() override {
     return base_fetcher_->GetBytesDownloaded();
   }
 
@@ -128,11 +128,11 @@ class MultiRangeHttpFetcher : public HttpFetcher, public HttpFetcherDelegate {
   // request a zero-length range in HTTP).
   class Range {
    public:
-    Range(off64_t offset, size_t length) : offset_(offset), length_(length) {}
+    Range(off64_t offset, uint64_t length) : offset_(offset), length_(length) {}
     explicit Range(off64_t offset) : offset_(offset), length_(0) {}
 
     inline off64_t offset() const { return offset_; }
-    inline size_t length() const { return length_; }
+    inline uint64_t length() const { return length_; }
 
     inline bool HasLength() const { return (length_ > 0); }
 
@@ -140,7 +140,7 @@ class MultiRangeHttpFetcher : public HttpFetcher, public HttpFetcherDelegate {
 
    private:
     off64_t offset_;
-    size_t length_;
+    uint64_t length_;
   };
 
   typedef std::vector<Range> RangesVect;
@@ -178,7 +178,7 @@ class MultiRangeHttpFetcher : public HttpFetcher, public HttpFetcherDelegate {
   RangesVect ranges_;
 
   RangesVect::size_type current_index_;  // index into ranges_
-  size_t bytes_received_this_range_;
+  uint64_t bytes_received_this_range_;
 
   DISALLOW_COPY_AND_ASSIGN(MultiRangeHttpFetcher);
 };

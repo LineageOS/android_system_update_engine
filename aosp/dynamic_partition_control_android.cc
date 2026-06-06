@@ -43,6 +43,10 @@
 #include <libsnapshot/cow_writer.h>
 #include <libsnapshot/snapshot.h>
 #include <libsnapshot/snapshot_stub.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <linux/fs.h>
+#include <android-base/unique_fd.h>
 
 #include "update_engine/aosp/cleanup_previous_update_action.h"
 #include "update_engine/aosp/dynamic_partition_utils.h"
@@ -82,14 +86,7 @@ constexpr char kVirtualAbCompressionEnabled[] =
     "ro.virtual_ab.compression.enabled";
 constexpr auto&& kVirtualAbCompressionXorEnabled =
     "ro.virtual_ab.compression.xor.enabled";
-constexpr char kVirtualAbUserspaceSnapshotsEnabled[] =
-    "ro.virtual_ab.userspace.snapshots.enabled";
 
-// Currently, android doesn't have a retrofit prop for VAB Compression. However,
-// struct FeatureFlag forces us to determine if a feature is 'retrofit'. So this
-// is here just to simplify code. Replace it with real retrofit prop name once
-// there is one.
-constexpr char kVirtualAbCompressionRetrofit[] = "";
 constexpr char kPostinstallFstabPrefix[] = "ro.postinstall.fstab.prefix";
 // Map timeout for dynamic partitions.
 constexpr std::chrono::milliseconds kMapTimeout{1000};
@@ -106,20 +103,8 @@ DynamicPartitionControlAndroid::~DynamicPartitionControlAndroid() {
   metadata_device_.reset();
 }
 
-static FeatureFlag GetFeatureFlag(const char* enable_prop,
-                                  const char* retrofit_prop) {
-  // Default retrofit to false if retrofit_prop is empty.
-  bool retrofit = retrofit_prop && retrofit_prop[0] != '\0' &&
-                  GetBoolProperty(retrofit_prop, false);
+static FeatureFlag GetFeatureFlag(const char* enable_prop) {
   bool enabled = GetBoolProperty(enable_prop, false);
-  if (retrofit && !enabled) {
-    LOG(ERROR) << retrofit_prop << " is true but " << enable_prop
-               << " is not. These sysprops are inconsistent. Assume that "
-               << enable_prop << " is true from now on.";
-  }
-  if (retrofit) {
-    return FeatureFlag(FeatureFlag::Value::RETROFIT);
-  }
   if (enabled) {
     return FeatureFlag(FeatureFlag::Value::LAUNCH);
   }
@@ -128,14 +113,11 @@ static FeatureFlag GetFeatureFlag(const char* enable_prop,
 
 DynamicPartitionControlAndroid::DynamicPartitionControlAndroid(
     uint32_t source_slot)
-    : dynamic_partitions_(GetFeatureFlag(kUseDynamicPartitions, nullptr)),
-      virtual_ab_(GetFeatureFlag(kVirtualAbEnabled, nullptr)),
-      virtual_ab_compression_(GetFeatureFlag(kVirtualAbCompressionEnabled,
-                                             kVirtualAbCompressionRetrofit)),
+    : dynamic_partitions_(GetFeatureFlag(kUseDynamicPartitions)),
+      virtual_ab_(GetFeatureFlag(kVirtualAbEnabled)),
+      virtual_ab_compression_(GetFeatureFlag(kVirtualAbCompressionEnabled)),
       virtual_ab_compression_xor_(
-          GetFeatureFlag(kVirtualAbCompressionXorEnabled, "")),
-      virtual_ab_userspace_snapshots_(
-          GetFeatureFlag(kVirtualAbUserspaceSnapshotsEnabled, nullptr)),
+          GetFeatureFlag(kVirtualAbCompressionXorEnabled)),
       source_slot_(source_slot) {
   if (GetVirtualAbFeatureFlag().IsEnabled()) {
     snapshot_ = SnapshotManager::New();
@@ -213,27 +195,22 @@ bool DynamicPartitionControlAndroid::MapPartitionInternal(
       .partition_name = target_partition_name,
       .force_writable = force_writable,
       .device_name = device_name};
-  bool success = false;
   if (GetVirtualAbFeatureFlag().IsEnabled() && target_supports_snapshot_ &&
-      slot != source_slot_ && force_writable && ExpectMetadataMounted()) {
-    // Only target partitions are mapped with force_writable. On Virtual
-    // A/B devices, target partitions may overlap with source partitions, so
-    // they must be mapped with snapshot.
-    // One exception is when /metadata is not mounted. Fallback to
-    // CreateLogicalPartition as snapshots are not created in the first place.
-    params.timeout_ms = kMapSnapshotTimeout;
-    success = GetSnapshotManager()->MapUpdateSnapshot(params, path);
-  } else {
-    params.timeout_ms = kMapTimeout;
-    success = CreateLogicalPartition(params, path);
+      slot != source_slot_ && force_writable && ExpectMetadataMounted() &&
+      !recovery_fallback_to_direct_update_) {
+    LOG(ERROR) << "Cannot map snapshotted partition writable directly with "
+                  "userspace snapshots.";
+    return false;
   }
+  params.timeout_ms = kMapTimeout;
+  bool success = CreateLogicalPartition(params, path);
 
   if (!success) {
     LOG(ERROR) << "Cannot map " << target_partition_name << " in "
                << super_device << " on device mapper.";
     return false;
   }
-  LOG(INFO) << "Succesfully mapped " << target_partition_name
+  LOG(INFO) << "Successfully mapped " << target_partition_name
             << " to device mapper (force_writable = " << force_writable
             << "); device path at " << *path;
   mapped_devices_.insert(params.device_name);
@@ -356,6 +333,7 @@ void DynamicPartitionControlAndroid::Cleanup() {
   if (GetVirtualAbFeatureFlag().IsEnabled()) {
     // Release ISnapshotManager instance so GSID can be gracefully shutdown
     snapshot_ = nullptr;
+    LOG(INFO) << "SnapshotManager released";
   }
 }
 
@@ -574,6 +552,8 @@ bool DynamicPartitionControlAndroid::PreparePartitionsForUpdate(
       LOG(INFO) << "Skip canceling previous update because metadata is not "
                 << "mounted";
     }
+
+    recovery_fallback_to_direct_update_ = true;
   }
 
   // TODO(xunchang) support partial update on non VAB enabled devices.
@@ -939,10 +919,71 @@ DynamicPartitionControlAndroid::GetSnapshotManager() {
     } else {
       snapshot_ = SnapshotManagerStub::New();
     }
+    LOG(INFO) << "SnapshotManager initialized.";
   }
   CHECK(snapshot_ != nullptr) << "Cannot initialize SnapshotManager.";
-  LOG(INFO) << "SnapshotManager initialized.";
   return snapshot_.get();
+}
+
+// Check that the block device exists on disk and is large enough for the
+// OTA-declared size.
+bool DynamicPartitionControlAndroid::ValidateBlockDevice(
+    const std::string& block_name, uint64_t manifest_block_size) {
+  std::string block_device_path = "/dev/block/by-name/" + block_name;
+  uint64_t block_partition_size = 0;
+  if (manifest_block_size == 0) {
+    LOG(ERROR) << "Block device " << block_name
+               << " in payload manifest has a size of 0.";
+    return false;
+  }
+  if (!DeviceExists(block_device_path)) {
+    LOG(ERROR) << block_device_path << " does not exist";
+    return false;
+  }
+  android::base::unique_fd fd(
+      open(block_device_path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (fd < 0) {
+    LOG(ERROR) << "Cannot open " << block_device_path;
+    return false;
+  }
+  if (ioctl(fd, BLKGETSIZE64, &block_partition_size) != 0) {
+    LOG(ERROR) << "ioctl failed to get size for " << block_name;
+    return false;
+  }
+  if (block_partition_size != manifest_block_size) {
+    LOG(ERROR) << block_name << " partition size: " << block_partition_size
+               << " does not match manifest block size: "
+               << manifest_block_size;
+    return false;
+  }
+  return true;
+}
+
+// An OTA might add additional block devices as backing storage for super
+// partition. we need to update super partition metadata with new block device
+// list.
+bool DynamicPartitionControlAndroid::UpdateSuperBlockDeviceMetadata(
+    uint32_t source_slot,
+    const DeltaArchiveManifest& manifest,
+    std::unique_ptr<MetadataBuilder>& builder) {
+  // An OTA might add additional block devices as backing storage for super
+  // partition. we need to update super partition metadata with new block device
+  // list.
+  const auto& manifest_block_devices =
+      manifest.dynamic_partition_metadata().block_devices();
+
+  for (const auto& dev : manifest_block_devices) {
+    TEST_AND_RETURN_FALSE(ValidateBlockDevice(dev.name(), dev.size()));
+    if (!builder->HasBlockDevice(dev.name())) {
+      if (!builder->AddBlockDevice(dev.name(), dev.size())) {
+        LOG(ERROR) << "Failed to add block device " << dev.name()
+                   << " to builder";
+        return false;
+      }
+    }
+  }
+
+  return true;
 }
 
 bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
@@ -962,6 +1003,9 @@ bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
                << BootControlInterface::SlotName(source_slot);
     return false;
   }
+
+  TEST_AND_RETURN_FALSE(
+      UpdateSuperBlockDeviceMetadata(source_slot, manifest, builder));
 
   TEST_AND_RETURN_FALSE(
       CheckSuperPartitionAllocatableSpace(builder.get(), manifest, true));
@@ -1190,6 +1234,11 @@ bool DynamicPartitionControlAndroid::IsSuperBlockDevice(
   std::string source_device =
       device_dir.Append(GetSuperPartitionName()).value();
   auto source_metadata = LoadMetadataBuilder(source_device, current_slot);
+  if (source_metadata == nullptr) {
+    LOG(ERROR) << "No metadata at current slot "
+               << BootControlInterface::SlotName(current_slot);
+    return false;
+  }
   return source_metadata->HasBlockDevice(partition_name_suffix);
 }
 
@@ -1424,7 +1473,7 @@ bool DynamicPartitionControlAndroid::EnsureMetadataMounted() {
 
 std::unique_ptr<android::snapshot::ICowWriter>
 DynamicPartitionControlAndroid::OpenCowWriter(
-    const std::string& partition_name,
+    const std::string& unsuffixed_partition_name,
     const std::optional<std::string>& source_path,
     std::optional<uint64_t> label) {
   auto suffix = SlotSuffixForSlotNumber(target_slot_);
@@ -1436,7 +1485,7 @@ DynamicPartitionControlAndroid::OpenCowWriter(
   CreateLogicalPartitionParams params = {
       .block_device = super_device->value(),
       .metadata_slot = target_slot_,
-      .partition_name = partition_name + suffix,
+      .partition_name = unsuffixed_partition_name + suffix,
       .force_writable = true,
       .timeout_ms = kMapSnapshotTimeout};
   // TODO(zhangkelvin) Open an APPEND mode CowWriter once there's an API to do
@@ -1505,12 +1554,7 @@ bool DynamicPartitionControlAndroid::IsDynamicPartition(
 
 bool DynamicPartitionControlAndroid::UpdateUsesSnapshotCompression() {
   return GetVirtualAbFeatureFlag().IsEnabled() &&
-         GetSnapshotManager()->UpdateUsesCompression();
-}
-
-FeatureFlag
-DynamicPartitionControlAndroid::GetVirtualAbUserspaceSnapshotsFeatureFlag() {
-  return virtual_ab_userspace_snapshots_;
+         GetSnapshotManager()->UpdateUsesSnapuserd();
 }
 
 }  // namespace chromeos_update_engine

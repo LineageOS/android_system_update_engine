@@ -448,7 +448,7 @@ class PayloadCheckerTest(unittest.TestCase):
       fail_new_rootfs_fs_size: Make new rootfs fs size too big.
     """
     # Generate a test payload. For this test, we only care about the manifest
-    # and don't need any data blobs, hence we can use a plain paylaod generator
+    # and don't need any data blobs, hence we can use a plain payload generator
     # (which also gives us more control on things that can be screwed up).
     payload_gen = test_utils.PayloadGenerator()
 

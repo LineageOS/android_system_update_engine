@@ -45,7 +45,6 @@ class DynamicPartitionControlAndroid : public DynamicPartitionControlInterface {
   FeatureFlag GetVirtualAbFeatureFlag() override;
   FeatureFlag GetVirtualAbCompressionFeatureFlag() override;
   FeatureFlag GetVirtualAbCompressionXorFeatureFlag() override;
-  FeatureFlag GetVirtualAbUserspaceSnapshotsFeatureFlag() override;
   bool OptimizeOperation(const std::string& partition_name,
                          const InstallOperation& operation,
                          InstallOperation* optimized) override;
@@ -253,6 +252,17 @@ class DynamicPartitionControlAndroid : public DynamicPartitionControlInterface {
                                uint32_t target_slot,
                                const DeltaArchiveManifest& manifest);
 
+  // validate new additional block devices for super partition in OTA
+  bool ValidateBlockDevice(const std::string& block_name, uint64_t block_size);
+
+  // An OTA might add additional block devices as backing storage for super
+  // partition. we need to update super partition metadata with new block device
+  // list.
+  bool UpdateSuperBlockDeviceMetadata(
+      uint32_t source_slot,
+      const DeltaArchiveManifest& manifest,
+      std::unique_ptr<android::fs_mgr::MetadataBuilder>& builder);
+
   // Helper for PreparePartitionsForUpdate. Used for snapshotted partitions
   // for Virtual A/B update.
   bool PrepareSnapshotPartitionsForUpdate(uint32_t source_slot,
@@ -345,10 +355,10 @@ class DynamicPartitionControlAndroid : public DynamicPartitionControlInterface {
   const FeatureFlag virtual_ab_;
   const FeatureFlag virtual_ab_compression_;
   const FeatureFlag virtual_ab_compression_xor_;
-  const FeatureFlag virtual_ab_userspace_snapshots_;
   std::unique_ptr<android::snapshot::ISnapshotManager> snapshot_;
   std::unique_ptr<android::snapshot::AutoDevice> metadata_device_;
   bool target_supports_snapshot_ = false;
+  bool recovery_fallback_to_direct_update_ = false;
   // Whether the target partitions should be loaded as dynamic partitions. Set
   // by PreparePartitionsForUpdate() per each update.
   bool is_target_dynamic_ = false;
