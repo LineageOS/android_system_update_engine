@@ -37,23 +37,7 @@ class FakeHardware : public HardwareInterface {
   // false.
   static const int kPowerwashCountNotSet = -1;
 
-  // Default value for crossystem tpm_kernver.
-  static const int kMinKernelKeyVersion = 3;
 
-  // Default value for crossystem tpm_fwver.
-  static const int kMinFirmwareKeyVersion = 13;
-
-  // Default value for crossystem kernel_max_rollforward. This value is the
-  // default for consumer devices and effectively means "unlimited rollforward
-  // is allowed", which is the same as the behavior prior to implementing
-  // roll forward prevention.
-  static const int kKernelMaxRollforward = 0xfffffffe;
-
-  // Default value for crossystem firmware_max_rollforward. This value is the
-  // default for consumer devices and effectively means "unlimited rollforward
-  // is allowed", which is the same as the behavior prior to implementing
-  // roll forward prevention.
-  static const int kFirmwareMaxRollforward = 0xfffffffe;
 
   FakeHardware() = default;
 
@@ -76,34 +60,6 @@ class FakeHardware : public HardwareInterface {
 
   std::string GetHardwareClass() const override { return hardware_class_; }
 
-  std::string GetDeviceRequisition() const override {
-    return device_requisition_;
-  }
-
-  int GetMinKernelKeyVersion() const override {
-    return min_kernel_key_version_;
-  }
-
-  int GetMinFirmwareKeyVersion() const override {
-    return min_firmware_key_version_;
-  }
-
-  int GetMaxFirmwareKeyRollforward() const override {
-    return firmware_max_rollforward_;
-  }
-
-  bool SetMaxFirmwareKeyRollforward(int firmware_max_rollforward) override {
-    if (GetMaxFirmwareKeyRollforward() == -1)
-      return false;
-
-    firmware_max_rollforward_ = firmware_max_rollforward;
-    return true;
-  }
-
-  bool SetMaxKernelKeyRollforward(int kernel_max_rollforward) override {
-    kernel_max_rollforward_ = kernel_max_rollforward;
-    return true;
-  }
 
   int GetPowerwashCount() const override { return powerwash_count_; }
 
@@ -163,17 +119,6 @@ class FakeHardware : public HardwareInterface {
     hardware_class_ = hardware_class;
   }
 
-  void SetDeviceRequisition(const std::string& requisition) {
-    device_requisition_ = requisition;
-  }
-
-  void SetMinKernelKeyVersion(int min_kernel_key_version) {
-    min_kernel_key_version_ = min_kernel_key_version;
-  }
-
-  void SetMinFirmwareKeyVersion(int min_firmware_key_version) {
-    min_firmware_key_version_ = min_firmware_key_version;
-  }
 
   void SetPowerwashCount(int powerwash_count) {
     powerwash_count_ = powerwash_count;
@@ -188,7 +133,6 @@ class FakeHardware : public HardwareInterface {
   void SetVbmetaDigestForInactiveSlot(bool reset) override {}
 
   // Getters to verify state.
-  int GetMaxKernelKeyRollforward() const { return kernel_max_rollforward_; }
 
   bool GetIsRollbackPowerwashScheduled() const {
     return powerwash_scheduled_ && save_rollback_data_;
@@ -227,11 +171,6 @@ class FakeHardware : public HardwareInterface {
   // Jan 20, 2007
   base::Time oobe_timestamp_{base::Time::FromTimeT(1169280000)};
   std::string hardware_class_{"Fake HWID BLAH-1234"};
-  std::string device_requisition_{"fake_requisition"};
-  int min_kernel_key_version_{kMinKernelKeyVersion};
-  int min_firmware_key_version_{kMinFirmwareKeyVersion};
-  int kernel_max_rollforward_{kKernelMaxRollforward};
-  int firmware_max_rollforward_{kFirmwareMaxRollforward};
   int powerwash_count_{kPowerwashCountNotSet};
   bool powerwash_scheduled_{false};
   bool save_rollback_data_{false};
