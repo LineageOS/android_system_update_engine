@@ -269,17 +269,6 @@ bool HardwareAndroid::AllowDowngrade() const {
          GetBoolProperty("ro.debuggable", false);
 }
 
-bool HardwareAndroid::GetFirstActiveOmahaPingSent() const {
-  LOG(WARNING) << "STUB: Assuming first active omaha was never set.";
-  return false;
-}
-
-bool HardwareAndroid::SetFirstActiveOmahaPingSent() {
-  LOG(WARNING) << "STUB: Assuming first active omaha is set.";
-  // We will set it true, so its failure doesn't cause escalation.
-  return true;
-}
-
 void HardwareAndroid::SetWarmReset(bool warm_reset) {
   if constexpr (!constants::kIsRecovery) {
     constexpr char warm_reset_prop[] = "ota.warm_reset";

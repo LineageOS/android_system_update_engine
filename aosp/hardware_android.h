@@ -53,8 +53,6 @@ class HardwareAndroid : public HardwareInterface {
   bool GetPowerwashSafeDirectory(base::FilePath* path) const override;
   int64_t GetBuildTimestamp() const override;
   bool AllowDowngrade() const override;
-  bool GetFirstActiveOmahaPingSent() const override;
-  bool SetFirstActiveOmahaPingSent() override;
   void SetWarmReset(bool warm_reset) override;
   void SetVbmetaDigestForInactiveSlot(bool reset) override;
   [[nodiscard]] std::string GetVersionForLogging(

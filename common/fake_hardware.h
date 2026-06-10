@@ -131,14 +131,7 @@ class FakeHardware : public HardwareInterface {
 
   bool AllowDowngrade() const override { return false; }
 
-  bool GetFirstActiveOmahaPingSent() const override {
-    return first_active_omaha_ping_sent_;
-  }
 
-  bool SetFirstActiveOmahaPingSent() override {
-    first_active_omaha_ping_sent_ = true;
-    return true;
-  }
 
   // Setters
   void SetIsOfficialBuild(bool is_official_build) {
@@ -243,7 +236,6 @@ class FakeHardware : public HardwareInterface {
   bool powerwash_scheduled_{false};
   bool save_rollback_data_{false};
   int64_t build_timestamp_{0};
-  bool first_active_omaha_ping_sent_{false};
   bool warm_reset_{false};
   mutable std::map<std::string, std::string> partition_timestamps_;
 
