@@ -1379,27 +1379,6 @@ cc_test {
     ],
 }
 
-// Brillo update payload generation script
-// ========================================================
-sh_binary {
-    name: "brillo_update_payload",
-    device_supported: false,
-    host_supported: true,
-
-    src: "scripts/brillo_update_payload",
-    required: [
-        "delta_generator",
-        "shflags",
-        "simg2img",
-    ],
-
-    target: {
-        darwin: {
-            enabled: false,
-        },
-    },
-}
-
 // update_engine header library
 cc_library_headers {
     name: "libupdate_engine_headers",
