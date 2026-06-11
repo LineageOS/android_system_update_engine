@@ -344,7 +344,7 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
     // beyond the expected metadata size.
     if (install_plan_->hash_checks_mandatory) {
       if (payload_->metadata_size != metadata_size_) {
-        LOG(ERROR) << "Mandatory metadata size in Omaha response ("
+        LOG(ERROR) << "Mandatory metadata size in expected payload properties ("
                    << payload_->metadata_size
                    << ") is missing/incorrect, actual = " << metadata_size_;
         *error = ErrorCode::kDownloadInvalidMetadataSize;
@@ -378,13 +378,13 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
   // that we just log once (instead of logging n times) if it takes n
   // DeltaPerformer::Write calls to download the full manifest.
   if (payload_->metadata_size == metadata_size_) {
-    LOG(INFO) << "Manifest size in payload matches expected value from Omaha";
+    LOG(INFO) << "Manifest size in payload matches expected value";
   } else {
     // For mandatory-cases, we'd have already returned a kMetadataParseError
     // above. We'll be here only for non-mandatory cases. Just send a UMA stat.
     LOG(WARNING) << "Ignoring missing/incorrect metadata size ("
                  << payload_->metadata_size
-                 << ") in Omaha response as validation is not mandatory. "
+                 << ") in expected payload properties as validation is not mandatory. "
                  << "Trusting metadata size in payload = " << metadata_size_;
   }
 
@@ -398,7 +398,7 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
     }
   } else {
     // We have the full metadata in |payload|. Verify its integrity
-    // and authenticity based on the information we have in Omaha response.
+    // and authenticity based on the information we have in expected payload properties.
     *error = payload_metadata_.ValidateMetadataSignature(
         payload, payload_->metadata_signature, *payload_verifier);
   }

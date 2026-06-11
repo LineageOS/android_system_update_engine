@@ -161,8 +161,7 @@ struct InstallPlan {
   };
   std::vector<Partition> partitions;
 
-  // True if payload hash checks are mandatory based on the system state and
-  // the Omaha response.
+  // True if payload hash checks are mandatory.
   bool hash_checks_mandatory{false};
 
   // True if Powerwash is required on reboot after applying the payload.

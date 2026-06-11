@@ -74,10 +74,7 @@ static constexpr const auto& kPrefsMetricsCheckLastReportingTime =
 static constexpr const auto& kPrefsNoIgnoreBackoff = "no-ignore-backoff";
 static constexpr const auto& kPrefsNumReboots = "num-reboots";
 static constexpr const auto& kPrefsNumResponsesSeen = "num-responses-seen";
-static constexpr const auto& kPrefsOmahaCohort = "omaha-cohort";
-static constexpr const auto& kPrefsOmahaCohortHint = "omaha-cohort-hint";
-static constexpr const auto& kPrefsOmahaCohortName = "omaha-cohort-name";
-static constexpr const auto& kPrefsOmahaEolDate = "omaha-eol-date";
+
 static constexpr const auto& kPrefsP2PEnabled = "p2p-enabled";
 static constexpr const auto& kPrefsP2PFirstAttemptTimestamp =
     "p2p-first-attempt-timestamp";
@@ -207,7 +204,7 @@ static constexpr const auto& kPayloadPropertySwitchSlotOnReboot =
 static constexpr const auto& kPayloadPropertyRunPostInstall =
     "RUN_POST_INSTALL";
 
-static constexpr const auto& kOmahaUpdaterVersion = "0.1.0.0";
+
 
 // X-Goog-Update headers.
 // X-Goog-Update headers.
