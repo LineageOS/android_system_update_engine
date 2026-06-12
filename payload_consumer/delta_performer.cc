@@ -336,7 +336,6 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
 
     metadata_size_ = payload_metadata_.GetMetadataSize();
     metadata_signature_size_ = payload_metadata_.GetMetadataSignatureSize();
-    major_payload_version_ = payload_metadata_.GetMajorVersion();
 
     // If the metadata size is present in install plan, check for it immediately
     // even before waiting for that many number of bytes to be downloaded in the

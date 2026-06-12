@@ -298,7 +298,7 @@ bool UpdateAttempterAndroid::ApplyPayload(
   }
   // The |payload.type| is not used anymore since minor_version 3.
   payload.type = InstallPayloadType::kUnknown;
-  install_plan_.payloads.push_back(payload);
+  install_plan_.payload = payload;
 
   install_plan_.hash_checks_mandatory = hardware_->IsOfficialBuild();
   install_plan_.is_resume = !payload_id.empty() &&
@@ -957,8 +957,7 @@ void UpdateAttempterAndroid::SetStatusAndNotify(UpdateStatus status) {
   }
 
   status_ = status;
-  size_t payload_size =
-      install_plan_.payloads.empty() ? 0 : install_plan_.payloads[0].size;
+  size_t payload_size = install_plan_.payload.size;
   UpdateEngineStatus status_to_send = {.status = status_,
                                        .progress = download_progress_,
                                        .new_size_bytes = payload_size};
@@ -1050,11 +1049,9 @@ void UpdateAttempterAndroid::CollectAndReportUpdateMetricsOnUpdateFinished(
       metrics_utils::GetPersistedValue(kPrefsPayloadAttemptNumber, prefs_);
   PayloadType payload_type = kPayloadTypeFull;
   int64_t payload_size = 0;
-  for (const auto& p : install_plan_.payloads) {
-    if (p.type == InstallPayloadType::kDelta)
-      payload_type = kPayloadTypeDelta;
-    payload_size += p.size;
-  }
+  if (install_plan_.payload.type == InstallPayloadType::kDelta)
+    payload_type = kPayloadTypeDelta;
+  payload_size = install_plan_.payload.size;
   // In some cases, e.g. after calling |setShouldSwitchSlotOnReboot()|,  this
   // function will be triggered, but payload_size in this case might be 0, if so
   // skip reporting any metrics.

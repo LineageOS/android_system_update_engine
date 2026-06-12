@@ -146,9 +146,6 @@ class DownloadAction : public InstallPlanAction, public HttpFetcherDelegate {
   uint64_t bytes_total_{0};
   bool download_active_{false};
 
-  // Loaded from prefs before downloading any payload.
-  size_t resume_payload_index_{0};
-
   // Offset of the payload in the download URL, used by UpdateAttempterAndroid.
   int64_t base_offset_{0};
 

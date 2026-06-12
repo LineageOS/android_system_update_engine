@@ -172,14 +172,12 @@ class DeltaPerformerTest : public ::testing::Test {
 
   // Test helper placed where it can easily be friended from DeltaPerformer.
   void RunManifestValidation(const DeltaArchiveManifest& manifest,
-                             uint64_t major_version,
                              InstallPayloadType payload_type,
                              ErrorCode expected) {
     payload_.type = payload_type;
 
     // The Manifest we are validating.
     performer_.manifest_.CopyFrom(manifest);
-    performer_.major_payload_version_ = major_version;
 
     EXPECT_EQ(expected, performer_.ValidateManifest());
   }
@@ -684,7 +682,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestFullGoodTest) {
   manifest.set_minor_version(kFullPayloadMinorVersion);
 
   RunManifestValidation(manifest,
-                        kBrilloMajorPayloadVersion,
                         InstallPayloadType::kFull,
                         ErrorCode::kSuccess);
 }
@@ -701,7 +698,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestDeltaMaxGoodTest) {
   manifest.set_minor_version(kMaxSupportedMinorPayloadVersion);
 
   RunManifestValidation(manifest,
-                        kBrilloMajorPayloadVersion,
                         InstallPayloadType::kDelta,
                         ErrorCode::kSuccess);
 }
@@ -718,7 +714,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestDeltaMinGoodTest) {
   manifest.set_minor_version(kMinSupportedMinorPayloadVersion);
 
   RunManifestValidation(manifest,
-                        kBrilloMajorPayloadVersion,
                         InstallPayloadType::kDelta,
                         ErrorCode::kSuccess);
 }
@@ -728,7 +723,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestFullUnsetMinorVersion) {
   DeltaArchiveManifest manifest;
 
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         InstallPayloadType::kFull,
                         ErrorCode::kSuccess);
 }
@@ -743,7 +737,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestDeltaUnsetMinorVersion) {
   rootfs->mutable_old_partition_info();
 
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         InstallPayloadType::kDelta,
                         ErrorCode::kUnsupportedMinorPayloadVersion);
 }
@@ -759,7 +752,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestFullOldKernelTest) {
   }
   manifest.mutable_partitions(0)->clear_old_partition_info();
   RunManifestValidation(manifest,
-                        kBrilloMajorPayloadVersion,
                         InstallPayloadType::kFull,
                         ErrorCode::kPayloadMismatchedType);
 }
@@ -773,7 +765,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestFullPartitionUpdateTest) {
   manifest.set_minor_version(kMaxSupportedMinorPayloadVersion);
 
   RunManifestValidation(manifest,
-                        kBrilloMajorPayloadVersion,
                         InstallPayloadType::kFull,
                         ErrorCode::kPayloadMismatchedType);
 }
@@ -788,7 +779,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestBadMinorVersion) {
   manifest.add_partitions()->mutable_old_partition_info();
 
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         InstallPayloadType::kDelta,
                         ErrorCode::kUnsupportedMinorPayloadVersion);
 }
@@ -802,7 +792,6 @@ TEST_F(DeltaPerformerTest, ValidateManifestDowngrade) {
   fake_hardware_.SetBuildTimestamp(2);
 
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         InstallPayloadType::kFull,
                         ErrorCode::kPayloadTimestampError);
 }
@@ -820,7 +809,6 @@ TEST_F(DeltaPerformerTest, ValidatePerPartitionTimestampSuccess) {
   fake_hardware_.SetVersion("system", "5");
 
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         InstallPayloadType::kFull,
                         ErrorCode::kSuccess);
 }
@@ -855,7 +843,6 @@ TEST_F(DeltaPerformerTest, BrilloMetadataSignatureSizeTest) {
   EXPECT_LT(performer_.Close(), 0);
 
   EXPECT_TRUE(performer_.IsHeaderParsed());
-  EXPECT_EQ(kBrilloMajorPayloadVersion, performer_.major_payload_version_);
   EXPECT_EQ(24 + manifest_size, performer_.metadata_size_);  // 4 + 8 + 8 + 4
   EXPECT_EQ(metadata_signature_size, performer_.metadata_signature_size_);
 }

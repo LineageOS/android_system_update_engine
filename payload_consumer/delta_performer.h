@@ -354,7 +354,6 @@ class DeltaPerformer : public FileWriter {
   bool manifest_valid_{false};
   uint64_t metadata_size_{0};
   uint32_t metadata_signature_size_{0};
-  uint64_t major_payload_version_{0};
 
   // Accumulated number of operations per partition. The i-th element is the
   // sum of the number of operations for all the partitions from 0 to i
