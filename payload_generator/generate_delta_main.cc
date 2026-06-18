@@ -429,10 +429,6 @@ DEFINE_bool(is_partial_update,
             false,
             "The payload only targets a subset of partitions on the device,"
             "e.g. generic kernel image update.");
-DEFINE_bool(
-    disable_vabc,
-    false,
-    "Whether to disable Virtual AB Compression when installing the OTA");
 DEFINE_bool(enable_vabc_xor,
             false,
             "Whether to use Virtual AB Compression XOR feature");
@@ -729,12 +725,6 @@ int Main(int argc, char** argv) {
     CHECK(store.Load(base::FilePath(FLAGS_dynamic_partition_info_file)));
     CHECK(payload_config.target.LoadDynamicPartitionMetadata(store));
     CHECK(payload_config.target.ValidateDynamicPartitionMetadata());
-    if (FLAGS_disable_vabc) {
-      LOG(INFO) << "Disabling VABC";
-      payload_config.target.dynamic_partition_metadata->set_vabc_enabled(false);
-      payload_config.target.dynamic_partition_metadata
-          ->set_vabc_compression_param("");
-    }
   }
 
   CHECK(!FLAGS_out_file.empty());

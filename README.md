@@ -364,13 +364,10 @@ private keys.
 
 [update_payload] contains a set of python scripts used mostly to validate
 payload generation and application. We normally test the update payloads using
-an actual device (live tests). [`brillo_update_payload`] script can be used to
-generate and test applying of a payload on a host device machine. These tests
-can be viewed as dynamic tests without the need for an actual device. Other
-`update_payload` scripts (like [`check_update_payload`]) can be used to
-statically check that a payload is in the correct state and its application
-works correctly. These scripts actually apply the payload statically without
-running the code in payload_consumer.
+an actual device (live tests). Other `update_payload` scripts (like
+[`check_update_payload`]) can be used to statically check that a payload is in
+the correct state and its application works correctly. These scripts actually
+apply the payload statically without running the code in `payload_consumer`.
 
 ## Postinstall
 
@@ -519,6 +516,6 @@ repo upload --cbr --no-verify .
 [bsdiff]: https://android.googlesource.com/platform/external/bsdiff/+/master
 [puffin]: https://android.googlesource.com/platform/external/puffin/+/master
 [`update_engine_client`]: /update_engine_client.cc
-[`brillo_update_payload`]: /scripts/brillo_update_payload
+
 [`check_update_payload`]: /scripts/paycheck.py
 [Dev Server]: https://chromium.googlesource.com/chromiumos/chromite/+/master/docs/devserver.md
