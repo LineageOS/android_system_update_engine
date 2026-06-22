@@ -542,7 +542,7 @@ cc_defaults {
 
     srcs: [
         ":libupdate_engine_aidl",
-        "common/system_state.cc",
+
         "aosp/apex_handler_android.cc",
         "aosp/binder_service_android.cc",
         "aosp/binder_service_stable_android.cc",
@@ -717,7 +717,7 @@ cc_binary {
         "aosp/update_attempter_android.cc",
         "common/metrics_reporter_stub.cc",
         "common/network_selector_stub.cc",
-        "common/system_state.cc",
+
         "download_action.cc",
         "metrics_utils.cc",
         "update_boot_flags_action.cc",
@@ -941,7 +941,7 @@ cc_library_static {
     host_supported: true,
 
     srcs: [
-        "common/system_state.cc",
+
         "download_action.cc",
         "payload_generator/ab_generator.cc",
         "payload_generator/annotated_operation.cc",

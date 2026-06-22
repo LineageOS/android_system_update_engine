@@ -40,12 +40,6 @@ class HardwareAndroid : public HardwareInterface {
   bool IsOOBEEnabled() const override;
   bool IsOOBEComplete(base::Time* out_time_of_oobe) const override;
   std::string GetHardwareClass() const override;
-  std::string GetDeviceRequisition() const override;
-  int GetMinKernelKeyVersion() const override;
-  int GetMinFirmwareKeyVersion() const override;
-  int GetMaxFirmwareKeyRollforward() const override;
-  bool SetMaxFirmwareKeyRollforward(int firmware_max_rollforward) override;
-  bool SetMaxKernelKeyRollforward(int kernel_max_rollforward) override;
   int GetPowerwashCount() const override;
   bool SchedulePowerwash() override;
   bool CancelPowerwash() override;
@@ -53,8 +47,6 @@ class HardwareAndroid : public HardwareInterface {
   bool GetPowerwashSafeDirectory(base::FilePath* path) const override;
   int64_t GetBuildTimestamp() const override;
   bool AllowDowngrade() const override;
-  bool GetFirstActiveOmahaPingSent() const override;
-  bool SetFirstActiveOmahaPingSent() override;
   void SetWarmReset(bool warm_reset) override;
   void SetVbmetaDigestForInactiveSlot(bool reset) override;
   [[nodiscard]] std::string GetVersionForLogging(

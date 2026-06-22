@@ -35,10 +35,7 @@ string ErrorCodeToString(ErrorCode code) {
       return "ErrorCode::kSuccess";
     case ErrorCode::kError:
       return "ErrorCode::kError";
-    case ErrorCode::kOmahaRequestError:
-      return "ErrorCode::kOmahaRequestError";
-    case ErrorCode::kOmahaResponseHandlerError:
-      return "ErrorCode::kOmahaResponseHandlerError";
+
     case ErrorCode::kFilesystemCopierError:
       return "ErrorCode::kFilesystemCopierError";
     case ErrorCode::kPostinstallRunnerError:
@@ -91,44 +88,31 @@ string ErrorCodeToString(ErrorCode code) {
       return "ErrorCode::kDownloadOperationExecutionError";
     case ErrorCode::kDownloadOperationHashMismatch:
       return "ErrorCode::kDownloadOperationHashMismatch";
-    case ErrorCode::kOmahaRequestEmptyResponseError:
-      return "ErrorCode::kOmahaRequestEmptyResponseError";
-    case ErrorCode::kOmahaRequestXMLParseError:
-      return "ErrorCode::kOmahaRequestXMLParseError";
+
     case ErrorCode::kDownloadInvalidMetadataSize:
       return "ErrorCode::kDownloadInvalidMetadataSize";
     case ErrorCode::kDownloadInvalidMetadataSignature:
       return "ErrorCode::kDownloadInvalidMetadataSignature";
-    case ErrorCode::kOmahaResponseInvalid:
-      return "ErrorCode::kOmahaResponseInvalid";
-    case ErrorCode::kOmahaUpdateIgnoredPerPolicy:
-      return "ErrorCode::kOmahaUpdateIgnoredPerPolicy";
-    case ErrorCode::kOmahaUpdateDeferredPerPolicy:
-      return "ErrorCode::kOmahaUpdateDeferredPerPolicy";
-    case ErrorCode::kOmahaErrorInHTTPResponse:
-      return "ErrorCode::kOmahaErrorInHTTPResponse";
+
     case ErrorCode::kDownloadOperationHashMissingError:
       return "ErrorCode::kDownloadOperationHashMissingError";
     case ErrorCode::kDownloadMetadataSignatureMissingError:
       return "ErrorCode::kDownloadMetadataSignatureMissingError";
-    case ErrorCode::kOmahaUpdateDeferredForBackoff:
-      return "ErrorCode::kOmahaUpdateDeferredForBackoff";
+
     case ErrorCode::kPostinstallPowerwashError:
       return "ErrorCode::kPostinstallPowerwashError";
     case ErrorCode::kUpdateCanceledByChannelChange:
       return "ErrorCode::kUpdateCanceledByChannelChange";
     case ErrorCode::kUmaReportedMax:
       return "ErrorCode::kUmaReportedMax";
-    case ErrorCode::kOmahaRequestHTTPResponseBase:
-      return "ErrorCode::kOmahaRequestHTTPResponseBase";
+
     case ErrorCode::kResumedFlag:
       return "Resumed";
     case ErrorCode::kDevModeFlag:
       return "DevMode";
     case ErrorCode::kTestImageFlag:
       return "TestImage";
-    case ErrorCode::kTestOmahaUrlFlag:
-      return "TestOmahaUrl";
+
     case ErrorCode::kSpecialFlags:
       return "ErrorCode::kSpecialFlags";
     case ErrorCode::kPostinstallFirmwareRONotUpdatable:
@@ -137,16 +121,14 @@ string ErrorCodeToString(ErrorCode code) {
       return "ErrorCode::kUnsupportedMajorPayloadVersion";
     case ErrorCode::kUnsupportedMinorPayloadVersion:
       return "ErrorCode::kUnsupportedMinorPayloadVersion";
-    case ErrorCode::kOmahaRequestXMLHasEntityDecl:
-      return "ErrorCode::kOmahaRequestXMLHasEntityDecl";
+
     case ErrorCode::kFilesystemVerifierError:
       return "ErrorCode::kFilesystemVerifierError";
     case ErrorCode::kUserCanceled:
       return "ErrorCode::kUserCanceled";
     case ErrorCode::kNonCriticalUpdateInOOBE:
       return "ErrorCode::kNonCriticalUpdateInOOBE";
-    case ErrorCode::kOmahaUpdateIgnoredOverCellular:
-      return "ErrorCode::kOmahaUpdateIgnoredOverCellular";
+
     case ErrorCode::kPayloadTimestampError:
       return "ErrorCode::kPayloadTimestampError";
     case ErrorCode::kUpdatedButNotActive:
@@ -155,8 +137,7 @@ string ErrorCodeToString(ErrorCode code) {
       return "ErrorCode::kNoUpdate";
     case ErrorCode::kRollbackNotPossible:
       return "ErrorCode::kRollbackNotPossible";
-    case ErrorCode::kFirstActiveOmahaPingSentPersistenceError:
-      return "ErrorCode::kFirstActiveOmahaPingSentPersistenceError";
+
     case ErrorCode::kVerityCalculationError:
       return "ErrorCode::kVerityCalculationError";
     case ErrorCode::kInternalLibCurlError:
