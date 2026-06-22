@@ -20,19 +20,6 @@
 namespace chromeos_update_engine {
 namespace constants {
 
-// The default URL used by all products when running in normal mode. The AUTest
-// URL is used when testing normal images against the alternative AUTest server.
-// Note that the URL can be override in run-time in certain cases.
-extern const char kOmahaDefaultProductionURL[];
-extern const char kOmahaDefaultAUTestURL[];
-
-// Our product name used in Omaha. This value must match the one configured in
-// the server side and is sent on every request.
-extern const char kOmahaUpdaterID[];
-
-// The name of the platform as sent to Omaha.
-extern const char kOmahaPlatformName[];
-
 // Path to the location of the public half of the payload key. The payload key
 // is used to sign the contents of the payload binary file: the manifest and the
 // whole payload.
@@ -43,13 +30,9 @@ extern const char kUpdatePayloadPublicKeyPath[];
 extern const char kUpdateCertificatesPath[];
 
 // Path to the directory containing all the SSL certificates accepted by
-// update_engine when sending requests to Omaha and the download server (if
-// HTTPS is used for that as well).
+// update_engine when sending requests to the download server (if
+// HTTPS is used).
 extern const char kCACertificatesPath[];
-
-// Path to the file used to notify chrome about the deadline of the last omaha
-// response. Empty if not supported.
-extern const char kOmahaResponseDeadlineFile[];
 
 // The stateful directory used by update_engine.
 extern const char kNonVolatileDirectory[];
