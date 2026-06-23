@@ -968,21 +968,8 @@ ErrorCode GetBaseErrorCode(ErrorCode code) {
   // Ignore the higher order bits in the code by applying the mask as
   // we want the enumerations to be in the small contiguous range
   // with values less than ErrorCode::kUmaReportedMax.
-  ErrorCode base_code = static_cast<ErrorCode>(
+  return static_cast<ErrorCode>(
       static_cast<int>(code) & ~static_cast<int>(ErrorCode::kSpecialFlags));
-
-  // Make additional adjustments required for UMA and error classification.
-  // TODO(jaysri): Move this logic to UeErrorCode.cc when we fix
-  // chromium-os:34369.
-  if (base_code >= ErrorCode::kOmahaRequestHTTPResponseBase) {
-    // Since we want to keep the enums to a small value, aggregate all HTTP
-    // errors into this one bucket for UMA and error classification purposes.
-    LOG(INFO) << "Converting error code " << base_code
-              << " to ErrorCode::kOmahaErrorInHTTPResponse";
-    base_code = ErrorCode::kOmahaErrorInHTTPResponse;
-  }
-
-  return base_code;
 }
 
 string StringVectorToString(const vector<string>& vec_str) {
@@ -1014,26 +1001,6 @@ string CalculateP2PFileId(const brillo::Blob& payload_hash,
                                      encoded_hash.c_str());
 }
 
-bool ConvertToOmahaInstallDate(Time time, int* out_num_days) {
-  time_t unix_time = time.ToTimeT();
-  // Output of: date +"%s" --date="Jan 1, 2007 0:00 PST".
-  const time_t kOmahaEpoch = 1167638400;
-  const int64_t kNumSecondsPerWeek = 7 * 24 * 3600;
-  const int64_t kNumDaysPerWeek = 7;
-
-  time_t omaha_time = unix_time - kOmahaEpoch;
-
-  if (omaha_time < 0)
-    return false;
-
-  // Note, as per the comment in utils.h we are deliberately not
-  // handling DST correctly.
-
-  int64_t num_weeks_since_omaha_epoch = omaha_time / kNumSecondsPerWeek;
-  *out_num_days = num_weeks_since_omaha_epoch * kNumDaysPerWeek;
-
-  return true;
-}
 
 bool GetMinorVersion(const brillo::KeyValueStore& store,
                      uint32_t* minor_version) {

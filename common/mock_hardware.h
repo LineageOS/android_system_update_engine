@@ -45,21 +45,6 @@ class MockHardware : public HardwareInterface {
     ON_CALL(*this, GetHardwareClass())
         .WillByDefault(
             testing::Invoke(&fake_, &FakeHardware::GetHardwareClass));
-    ON_CALL(*this, GetMinKernelKeyVersion())
-        .WillByDefault(
-            testing::Invoke(&fake_, &FakeHardware::GetMinKernelKeyVersion));
-    ON_CALL(*this, GetMinFirmwareKeyVersion())
-        .WillByDefault(
-            testing::Invoke(&fake_, &FakeHardware::GetMinFirmwareKeyVersion));
-    ON_CALL(*this, GetMaxFirmwareKeyRollforward())
-        .WillByDefault(testing::Invoke(
-            &fake_, &FakeHardware::GetMaxFirmwareKeyRollforward));
-    ON_CALL(*this, SetMaxFirmwareKeyRollforward())
-        .WillByDefault(testing::Invoke(
-            &fake_, &FakeHardware::SetMaxFirmwareKeyRollforward));
-    ON_CALL(*this, SetMaxKernelKeyRollforward())
-        .WillByDefault(
-            testing::Invoke(&fake_, &FakeHardware::SetMaxKernelKeyRollforward));
     ON_CALL(*this, GetPowerwashCount())
         .WillByDefault(
             testing::Invoke(&fake_, &FakeHardware::GetPowerwashCount));
@@ -69,12 +54,6 @@ class MockHardware : public HardwareInterface {
     ON_CALL(*this, GetPowerwashSafeDirectory(testing::_))
         .WillByDefault(
             testing::Invoke(&fake_, &FakeHardware::GetPowerwashSafeDirectory));
-    ON_CALL(*this, GetFirstActiveOmahaPingSent())
-        .WillByDefault(testing::Invoke(
-            &fake_, &FakeHardware::GetFirstActiveOmahaPingSent()));
-    ON_CALL(*this, SetFirstActiveOmahaPingSent())
-        .WillByDefault(testing::Invoke(
-            &fake_, &FakeHardware::SetFirstActiveOmahaPingSent()));
   }
 
   ~MockHardware() override = default;
@@ -85,17 +64,9 @@ class MockHardware : public HardwareInterface {
   MOCK_CONST_METHOD0(IsOOBEEnabled, bool());
   MOCK_CONST_METHOD1(IsOOBEComplete, bool(base::Time* out_time_of_oobe));
   MOCK_CONST_METHOD0(GetHardwareClass, std::string());
-  MOCK_CONST_METHOD0(GetMinKernelKeyVersion, int());
-  MOCK_CONST_METHOD0(GetMinFirmwareKeyVersion, int());
-  MOCK_CONST_METHOD0(GetMaxFirmwareKeyRollforward, int());
-  MOCK_CONST_METHOD1(SetMaxFirmwareKeyRollforward,
-                     bool(int firmware_max_rollforward));
-  MOCK_CONST_METHOD1(SetMaxKernelKeyRollforward,
-                     bool(int kernel_max_rollforward));
   MOCK_CONST_METHOD0(GetPowerwashCount, int());
   MOCK_CONST_METHOD1(GetNonVolatileDirectory, bool(base::FilePath*));
   MOCK_CONST_METHOD1(GetPowerwashSafeDirectory, bool(base::FilePath*));
-  MOCK_CONST_METHOD0(GetFirstActiveOmahaPingSent, bool());
 
   // Returns a reference to the underlying FakeHardware.
   FakeHardware& fake() { return fake_; }
