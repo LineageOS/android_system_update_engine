@@ -374,6 +374,17 @@ cc_defaults {
                 "libstatslog_ue",
             ],
         },
+        ota_recovery_ramdisk: {
+            static_libs: [
+                "libfs_mgr",
+                "libsnapshot_nobinder",
+            ],
+            exclude_static_libs: [
+                "libfs_mgr_binder",
+                "libsnapshot_static",
+                "libstatslog_ue",
+            ],
+        },
     },
 }
 
@@ -694,16 +705,17 @@ cc_binary {
 // A binary executable equivalent to update_engine daemon that installs an update
 // from a local file directly instead of running in the background. Used in
 // recovery image.
-cc_binary {
-    name: "update_engine_sideload",
+// update_engine_sideload_defaults (type: cc_defaults)
+// ========================================================
+// Common defaults for update_engine_sideload targets to avoid code duplication.
+cc_defaults {
+    name: "update_engine_sideload_defaults",
     defaults: [
         "ue_defaults",
         "update_metadata-protos_exports",
         "libupdate_engine_boot_control_exports",
         "libpayload_consumer_exports",
     ],
-    recovery: true,
-
     cflags: [
         "-D_UE_SIDELOAD",
         "-DUE_DISABLE_STATS",
@@ -717,7 +729,6 @@ cc_binary {
         "aosp/update_attempter_android.cc",
         "common/metrics_reporter_stub.cc",
         "common/network_selector_stub.cc",
-
         "download_action.cc",
         "metrics_utils.cc",
         "update_boot_flags_action.cc",
@@ -757,11 +768,39 @@ cc_binary {
                 "libchrome",
             ],
         },
+        ota_recovery_ramdisk: {
+            exclude_shared_libs: [
+                "libbrillo-stream",
+                "libbrillo",
+                "libchrome",
+            ],
+        },
     },
+}
 
+// update_engine_sideload (type: executable)
+// ========================================================
+// A binary executable equivalent to update_engine daemon that installs an update
+// from a local file directly instead of running in the background. Used in
+// recovery image.
+cc_binary {
+    name: "update_engine_sideload",
+    defaults: ["update_engine_sideload_defaults"],
+    recovery: true,
     required: [
         "otacerts.recovery",
     ],
+}
+
+// update_engine_sideload_ota_recovery (type: executable)
+// ========================================================
+// Custom target for update_engine_sideload packaged into the ota_recovery partition.
+cc_binary {
+    name: "update_engine_sideload_ota_recovery",
+    defaults: ["update_engine_sideload_defaults"],
+    stem: "update_engine_sideload",
+    ota_recovery_ramdisk: true,
+    // TODO: Add "otacerts.ota_recovery" dependency once it is defined in vendor/google/desktop/ota_recovery.
 }
 
 // update_engine_client (type: executable)
