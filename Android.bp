@@ -156,6 +156,7 @@ cc_defaults {
     proto: {
         canonical_path_from_root: false,
         export_proto_headers: true,
+        additional_deps: ["update_metadata.proto"],
     },
 }
 
