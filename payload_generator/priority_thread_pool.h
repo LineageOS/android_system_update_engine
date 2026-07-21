@@ -150,6 +150,7 @@ class PriorityThreadPool {
   void ExecuteTask(Task task) {
     if (task.work) {
       task.work();
+      std::lock_guard<std::mutex> lock(mutex_);
       task.state->completed = true;
       cv_.notify_all();
     }
