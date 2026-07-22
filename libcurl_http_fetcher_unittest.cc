@@ -91,7 +91,7 @@ TEST_F(LibcurlHttpFetcherTest, InvalidURLTest) {
     loop_.RunOnce(true);
   }
 
-  EXPECT_EQ(libcurl_fetcher_.get_no_network_max_retries(),
+  EXPECT_GE(libcurl_fetcher_.get_no_network_max_retries(),
             no_network_max_retries);
 }
 

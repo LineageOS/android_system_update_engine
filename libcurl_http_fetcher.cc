@@ -648,7 +648,7 @@ void LibcurlHttpFetcher::Unpause() {
   }
   CHECK(curl_handle_);
   auto ret = curl_easy_pause(curl_handle_, CURLPAUSE_CONT);
-  if (ret != CURLE_OK) {
+  if (ret != CURLE_OK && !ignore_failure_) {
     LOG(ERROR) << "Failed to unpause connection, reason: " << ret
                << ". Terminating transfer.";
     TerminateTransfer();
