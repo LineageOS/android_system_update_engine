@@ -398,7 +398,7 @@ void HandleRedirect(int fd, const HttpRequest& request) {
       0)
     return;
   WriteString(fd, "Connection: close" EOL);
-  WriteString(fd, "Location: " + url + EOL);
+  WriteString(fd, "Location: " + url + EOL EOL);
 }
 
 // Generate a page not found error response with actual text payload. Return
