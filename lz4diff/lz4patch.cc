@@ -123,7 +123,7 @@ class StringViewStream : public puffin::StreamInterface {
 
 bool ParseLz4DifffPatch(std::string_view patch_data, Lz4diffPatch* output) {
   CHECK_NE(output, nullptr);
-  if (!android::base::StartsWith(patch_data, kLz4diffMagic)) {
+  if (!patch_data.starts_with(kLz4diffMagic)) {
     LOG(ERROR) << "Invalid lz4diff magic: "
                << HexEncode(patch_data.substr(0, kLz4diffMagic.size()))
                << ", expected: " << HexEncode(kLz4diffMagic);

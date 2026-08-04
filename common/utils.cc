@@ -93,8 +93,8 @@ const char kBootIdPath[] = "/proc/sys/kernel/random/boot_id";
 // temporary path in |template_path| and returns true.
 bool GetTempName(const string& path, base::FilePath* template_path) {
   if (path[0] == '/' ||
-      base::StartsWith(path, "./", base::CompareCase::SENSITIVE) ||
-      base::StartsWith(path, "../", base::CompareCase::SENSITIVE)) {
+      path.starts_with("./") ||
+      path.starts_with("../")) {
     *template_path = base::FilePath(path);
     return true;
   }
@@ -533,8 +533,7 @@ void HexDumpArray(const uint8_t* const arr, const size_t length) {
 bool SplitPartitionName(const string& partition_name,
                         string* out_disk_name,
                         int* out_partition_num) {
-  if (!base::StartsWith(
-          partition_name, "/dev/", base::CompareCase::SENSITIVE)) {
+  if (!partition_name.starts_with("/dev/")) {
     LOG(ERROR) << "Invalid partition device name: " << partition_name;
     return false;
   }
@@ -570,7 +569,7 @@ string MakePartitionName(const string& disk_name, int partition_num) {
     return string();
   }
 
-  if (!base::StartsWith(disk_name, "/dev/", base::CompareCase::SENSITIVE)) {
+  if (!disk_name.starts_with("/dev/")) {
     LOG(ERROR) << "Invalid disk name: " << disk_name;
     return string();
   }

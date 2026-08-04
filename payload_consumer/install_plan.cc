@@ -82,7 +82,7 @@ void InstallPlan::Dump() const {
 
 string InstallPlan::ToString() const {
   string url_str = download_url;
-  if (android::base::StartsWith(ToLower(url_str), "fd://")) {
+  if (ToLower(url_str).starts_with("fd://")) {
     int fd = std::stoi(url_str.substr(strlen("fd://")));
     url_str = utils::GetFilePath(fd);
   }

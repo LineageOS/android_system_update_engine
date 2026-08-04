@@ -20,10 +20,7 @@
 #include "update_engine/aosp/apex_handler_android.h"
 
 #include <android-base/file.h>
-#include <android-base/strings.h>
 #include <gtest/gtest.h>
-
-using android::base::EndsWith;
 
 namespace chromeos_update_engine {
 

@@ -40,8 +40,8 @@ namespace chromeos_update_engine {
 // static
 bool FileFetcher::SupportedUrl(const string& url) {
   // Note that we require the file path to start with a "/".
-  return (android::base::StartsWith(ToLower(url), "file:///") ||
-          android::base::StartsWith(ToLower(url), "fd://"));
+  return (ToLower(url).starts_with("file:///") ||
+          ToLower(url).starts_with("fd://"));
 }
 
 FileFetcher::~FileFetcher() {
@@ -66,7 +66,7 @@ void FileFetcher::BeginTransfer(const string& url) {
 
   string file_path;
 
-  if (android::base::StartsWith(ToLower(url), "fd://")) {
+  if (ToLower(url).starts_with("fd://")) {
     int fd = std::stoi(url.substr(strlen("fd://")));
     file_path = url;
     stream_ = brillo::FileStream::FromFileDescriptor(fd, false, nullptr);

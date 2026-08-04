@@ -263,8 +263,7 @@ void PostinstallRunnerAction::PerformPartitionPostinstall() {
 
   string abs_path =
       base::FilePath(fs_mount_dir_).Append(postinstall_path).value();
-  if (!base::StartsWith(
-          abs_path, fs_mount_dir_, base::CompareCase::SENSITIVE)) {
+  if (!abs_path.starts_with(fs_mount_dir_)) {
     LOG(ERROR) << "Invalid relative postinstall path: "
                << partition.postinstall_path;
     return CompletePostinstall(ErrorCode::kPostinstallRunnerError);

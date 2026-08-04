@@ -73,7 +73,7 @@ bool IsFileExtensions(
   return any_of(extensions.begin(),
                 extensions.end(),
                 [name = ToStringPiece(name)](const auto& ext) {
-                  return android::base::EndsWith(ToLower(name), ToLower(ext));
+                  return ToLower(name).ends_with(ToLower(ext));
                 });
 }
 

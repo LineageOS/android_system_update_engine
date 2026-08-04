@@ -68,11 +68,11 @@ class PartitionUpdateGeneratorAndroidTest : public ::testing::Test {
       ASSERT_TRUE(
           utils::WriteFile(path.c_str(), content.data(), content.size()));
 
-      if (android::base::EndsWith(name, "_a")) {
+      if (name.ends_with("_a")) {
         auto prefix = name.substr(0, name.size() - 2);
         boot_control_->SetPartitionDevice(prefix, 0, path);
         partition_base_names.emplace(prefix);
-      } else if (android::base::EndsWith(name, "_b")) {
+      } else if (name.ends_with("_b")) {
         auto prefix = name.substr(0, name.size() - 2);
         boot_control_->SetPartitionDevice(prefix, 1, path);
         partition_base_names.emplace(prefix);
