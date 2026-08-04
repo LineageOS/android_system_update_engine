@@ -30,7 +30,6 @@
 #include <vector>
 
 #include <android-base/properties.h>
-#include <android-base/stringprintf.h>
 #include <android-base/strings.h>
 #include <base/files/file_path.h>
 #include <base/files/file_util.h>
@@ -96,9 +95,8 @@ void DeltaPerformer::LogProgress(const char* message_prefix) {
   if (num_total_operations_) {
     total_operations_str = std::to_string(num_total_operations_);
     // Upcasting to 64-bit to avoid overflow, back to size_t for formatting.
-    completed_percentage_str = android::base::StringPrintf(
-        " (%" PRIu64 "%%)",
-        IntRatio(next_operation_num_, num_total_operations_, 100));
+    completed_percentage_str = android::base::StrCat(
+        " (", std::to_string(IntRatio(next_operation_num_, num_total_operations_, 100)), "%)");
   }
 
   // Format download total count and percentage.
@@ -108,8 +106,8 @@ void DeltaPerformer::LogProgress(const char* message_prefix) {
   if (payload_size) {
     payload_size_str = std::to_string(payload_size);
     // Upcasting to 64-bit to avoid overflow, back to size_t for formatting.
-    downloaded_percentage_str = android::base::StringPrintf(
-        " (%" PRIu64 "%%)", IntRatio(total_bytes_received_, payload_size, 100));
+    downloaded_percentage_str = android::base::StrCat(
+        " (", std::to_string(IntRatio(total_bytes_received_, payload_size, 100)), "%)");
   }
 
   LOG(INFO) << (message_prefix ? message_prefix : "") << next_operation_num_
@@ -1060,8 +1058,8 @@ bool DeltaPerformer::ExtentsToBsdiffPositionsString(
     uint64_t this_length =
         min(full_length - length,
             static_cast<uint64_t>(extent.num_blocks()) * block_size);
-    ret += android::base::StringPrintf(
-        "%" PRIi64 ":%" PRIu64 ",", start, this_length);
+    ret += android::base::StrCat(
+        std::to_string(start), ":", std::to_string(this_length), ",");
     length += this_length;
   }
   TEST_AND_RETURN_FALSE(length == full_length);

@@ -28,7 +28,7 @@
 #include <vector>
 
 #include <base/strings/string_number_conversions.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 
 #include "update_engine/common/error_code.h"
 #include "update_engine/common/utils.h"
@@ -346,9 +346,9 @@ bool PartitionWriter::ValidateSourceHash(const brillo::Blob& calculated_hash,
     vector<string> source_extents;
     for (const Extent& ext : operation.src_extents()) {
       source_extents.push_back(
-          android::base::StringPrintf("%" PRIu64 ":%" PRIu64,
-                                      static_cast<uint64_t>(ext.start_block()),
-                                      static_cast<uint64_t>(ext.num_blocks())));
+          android::base::StrCat(std::to_string(ext.start_block()),
+                                ":",
+                                std::to_string(ext.num_blocks())));
     }
     LOG(ERROR) << "Operation source (offset:size) in blocks: "
                << android::base::Join(source_extents, ",");

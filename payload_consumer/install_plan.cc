@@ -22,7 +22,6 @@
 #include <base/format_macros.h>
 #include <base/logging.h>
 #include <base/strings/string_number_conversions.h>
-#include <android-base/stringprintf.h>
 #include <android-base/unique_fd.h>
 #include <sys/stat.h>
 

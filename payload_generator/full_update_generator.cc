@@ -22,7 +22,7 @@
 #include <vector>
 
 #include <base/format_macros.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <base/synchronization/lock.h>
 #include <brillo/secure_blob.h>
 
@@ -121,8 +121,7 @@ bool FullUpdateGenerator::GenerateOperations(
     // Preset all the static information about the operations. The
     // lambda will set the rest.
     AnnotatedOperation* aop = aops->data() + i;
-    aop->name = android::base::StringPrintf(
-        "<%s-operation-%" PRIuS ">", new_part.name.c_str(), i);
+    aop->name = android::base::StrCat("<", new_part.name, "-operation-", std::to_string(i), ">");
     Extent* dst_extent = aop->op.add_dst_extents();
     dst_extent->set_start_block(start_block);
     dst_extent->set_num_blocks(num_blocks);

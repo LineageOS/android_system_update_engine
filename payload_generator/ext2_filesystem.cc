@@ -32,7 +32,6 @@
 #include <set>
 
 #include <base/logging.h>
-#include <android-base/stringprintf.h>
 
 #include "update_engine/common/utils.h"
 #include "update_engine/payload_generator/extent_ranges.h"
@@ -196,7 +195,7 @@ bool Ext2Filesystem::GetFiles(vector<File>* files) const {
     if (it_ino == EXT2_RESIZE_INO) {
       file.name = "<group-descriptors>";
     } else {
-      file.name = android::base::StringPrintf("<inode-%u>", it_ino);
+      file.name = android::base::StrCat("<inode-", std::to_string(it_ino), ">");
     }
 
     memset(&file.file_stat, 0, sizeof(file.file_stat));
@@ -266,7 +265,7 @@ bool Ext2Filesystem::GetFiles(vector<File>* files) const {
       // just skiped.
       LOG(WARNING) << "Reading directory name on inode " << dir_ino
                    << " (error " << error << ")";
-      inodes[dir_ino].name = android::base::StringPrintf("<dir-%u>", dir_ino);
+      inodes[dir_ino].name = android::base::StrCat("<dir-", std::to_string(dir_ino), ">");
     } else {
       inodes[dir_ino].name = dir_name;
       files->push_back(inodes[dir_ino]);

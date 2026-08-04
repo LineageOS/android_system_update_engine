@@ -31,7 +31,7 @@
 #if BASE_VER < 780000  // Android
 #include <base/message_loop/message_loop.h>
 #endif  // BASE_VER < 780000
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #if BASE_VER >= 780000  // Chrome OS
 #include <base/task/single_thread_task_executor.h>
 #endif  // BASE_VER >= 780000
@@ -246,21 +246,19 @@ TEST_F(SubprocessTest, CancelTest) {
   vector<string> cmd = {
       kBinPath "/sh",
       "-c",
-      android::base::StringPrintf(
-          // The 'sleep' launched below could be left behind as an orphaned
-          // process when the 'sh' process is terminated by SIGTERM. As a
-          // remedy, trap SIGTERM and kill the 'sleep' process, which requires
-          // launching 'sleep' in background and then waiting for it.
+      android::base::StrCat(
           "cleanup() { kill \"${sleep_pid}\"; exit 0; }; "
           "trap cleanup TERM; "
           "sleep 60 & "
           "sleep_pid=$!; "
-          "printf X >\"%s\"; "
+          "printf X >\"",
+          fifo_path,
+          "\"; "
           "wait; "
-          "printf Y >\"%s\"; "
-          "exit 1",
-          fifo_path.c_str(),
-          fifo_path.c_str())};
+          "printf Y >\"",
+          fifo_path,
+          "\"; "
+          "exit 1")};
   uint32_t tag = Subprocess::Get().Exec(cmd, base::Bind(&CallbackBad));
   ASSERT_NE(0U, tag);
 

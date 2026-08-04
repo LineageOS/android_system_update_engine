@@ -120,10 +120,10 @@ bool ParseRequest(int fd, HttpRequest* request) {
       if (range.find('-') < range.length() - 1)
         request->end_offset = atoll(range.c_str() + range.find('-') + 1) + 1;
       request->return_code = kHttpResponsePartialContent;
-      string tmp_str = android::base::StringPrintf(
-          "decoded range offsets: "
-          "start=%jd end=",
-          (intmax_t)request->start_offset);
+      string tmp_str = android::base::StrCat(
+          "decoded range offsets: start=",
+          std::to_string((intmax_t)request->start_offset),
+          " end=");
       if (request->end_offset > 0)
         android::base::StringAppendF(
             &tmp_str, "%jd (non-inclusive)", (intmax_t)request->end_offset);
@@ -631,7 +631,7 @@ int main(int argc, char** argv) {
   // file to prevent the spawning process from waiting indefinitely for this
   // message.
   string listening_msg =
-      android::base::StringPrintf("%s%hu", kListeningMsgPrefix, port);
+      android::base::StrCat(kListeningMsgPrefix, std::to_string(port));
   LOG(INFO) << listening_msg;
   CHECK_EQ(write(report_fd, listening_msg.c_str(), listening_msg.length()),
            static_cast<int>(listening_msg.length()));

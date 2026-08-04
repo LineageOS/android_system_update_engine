@@ -52,7 +52,6 @@
 #include <base/rand_util.h>
 #include <base/strings/string_number_conversions.h>
 #include <base/strings/string_split.h>
-#include <android-base/stringprintf.h>
 #include <android-base/unique_fd.h>
 #include <brillo/data_encoding.h>
 
@@ -996,9 +995,10 @@ string CalculateP2PFileId(const brillo::Blob& payload_hash,
                           size_t payload_size) {
   string encoded_hash = brillo::data_encoding::Base64Encode(
       brillo::data_encoding::Base64Encode(payload_hash));
-  return android::base::StringPrintf("cros_update_size_%" PRIuS "_hash_%s",
-                                     payload_size,
-                                     encoded_hash.c_str());
+  return android::base::StrCat("cros_update_size_",
+                               std::to_string(payload_size),
+                               "_hash_",
+                               encoded_hash);
 }
 
 

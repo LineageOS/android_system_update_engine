@@ -27,7 +27,7 @@
 #include <base/format_macros.h>
 #include <base/location.h>
 #include <base/logging.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <base/threading/thread_task_runner_handle.h>
 
 #ifdef __ANDROID__
@@ -188,8 +188,8 @@ void LibcurlHttpFetcher::ResumeTransfer(const string& url) {
   if (post_data_set_) {
     // Set the Content-Type HTTP header, if one was specifically set.
     if (post_content_type_ != kHttpContentTypeUnspecified) {
-      const string content_type_attr = android::base::StringPrintf(
-          "Content-Type: %s", GetHttpContentTypeString(post_content_type_));
+      const string content_type_attr = android::base::StrCat(
+          "Content-Type: ", GetHttpContentTypeString(post_content_type_));
       curl_http_headers_ =
           curl_slist_append(curl_http_headers_, content_type_attr.c_str());
     } else {
@@ -214,8 +214,8 @@ void LibcurlHttpFetcher::ResumeTransfer(const string& url) {
     }
 
     // Create a string representation of the desired range.
-    string range_str = android::base::StringPrintf(
-        "%" PRIu64 "-", static_cast<uint64_t>(resume_offset_));
+    string range_str = android::base::StrCat(
+        std::to_string(static_cast<uint64_t>(resume_offset_)), "-");
     if (end_offset)
       range_str += std::to_string(end_offset);
     CHECK_EQ(curl_easy_setopt(curl_handle_, CURLOPT_RANGE, range_str.c_str()),

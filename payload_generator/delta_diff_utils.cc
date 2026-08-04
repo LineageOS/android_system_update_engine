@@ -41,7 +41,7 @@
 
 #include <base/files/file_util.h>
 #include <base/format_macros.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <brillo/data_encoding.h>
 #include <bsdiff/bsdiff.h>
 #include <bsdiff/constants.h>
@@ -925,8 +925,8 @@ bool DeltaReadFile(std::vector<AnnotatedOperation>* aops,
           }
 
           if (static_cast<uint64_t>(chunk_blocks) < total_blocks) {
-            res.aop.name = android::base::StringPrintf(
-                "%s:%" PRIu64, name.c_str(), block_offset / chunk_blocks);
+            res.aop.name = android::base::StrCat(
+                name, ":", std::to_string(block_offset / chunk_blocks));
           }
         },
         chunk_blocks));
