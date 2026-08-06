@@ -27,7 +27,7 @@
 #include <base/format_macros.h>
 #include <base/location.h>
 #include <base/logging.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <base/threading/thread_task_runner_handle.h>
 
 #ifdef __ANDROID__
@@ -108,21 +108,21 @@ LibcurlHttpFetcher::~LibcurlHttpFetcher() {
 
 bool LibcurlHttpFetcher::GetProxyType(const string& proxy_str, long* out_type) {
   auto proxy = ToLower(proxy_str);
-  if (android::base::StartsWith(proxy, "socks5://") ||
-      android::base::StartsWith(proxy, "socks://")) {
+  if (proxy.starts_with("socks5://") ||
+      proxy.starts_with("socks://")) {
     *out_type = CURLPROXY_SOCKS5_HOSTNAME;
     return true;
   }
-  if (android::base::StartsWith(proxy, "socks4://")) {
+  if (proxy.starts_with("socks4://")) {
     *out_type = CURLPROXY_SOCKS4A;
     return true;
   }
-  if (android::base::StartsWith(proxy, "http://") ||
-      android::base::StartsWith(proxy, "https://")) {
+  if (proxy.starts_with("http://") ||
+      proxy.starts_with("https://")) {
     *out_type = CURLPROXY_HTTP;
     return true;
   }
-  if (android::base::StartsWith(proxy, kNoProxy)) {
+  if (proxy.starts_with(kNoProxy)) {
     // known failure case. don't log.
     return false;
   }
@@ -188,8 +188,8 @@ void LibcurlHttpFetcher::ResumeTransfer(const string& url) {
   if (post_data_set_) {
     // Set the Content-Type HTTP header, if one was specifically set.
     if (post_content_type_ != kHttpContentTypeUnspecified) {
-      const string content_type_attr = android::base::StringPrintf(
-          "Content-Type: %s", GetHttpContentTypeString(post_content_type_));
+      const string content_type_attr = android::base::StrCat(
+          "Content-Type: ", GetHttpContentTypeString(post_content_type_));
       curl_http_headers_ =
           curl_slist_append(curl_http_headers_, content_type_attr.c_str());
     } else {
@@ -214,8 +214,8 @@ void LibcurlHttpFetcher::ResumeTransfer(const string& url) {
     }
 
     // Create a string representation of the desired range.
-    string range_str = android::base::StringPrintf(
-        "%" PRIu64 "-", static_cast<uint64_t>(resume_offset_));
+    string range_str = android::base::StrCat(
+        std::to_string(static_cast<uint64_t>(resume_offset_)), "-");
     if (end_offset)
       range_str += std::to_string(end_offset);
     CHECK_EQ(curl_easy_setopt(curl_handle_, CURLOPT_RANGE, range_str.c_str()),
@@ -251,12 +251,12 @@ void LibcurlHttpFetcher::ResumeTransfer(const string& url) {
   // Lock down the appropriate curl options for HTTP or HTTPS depending on
   // the url.
   if (hardware_->IsOfficialBuild()) {
-    if (android::base::StartsWith(ToLower(url_), "http://")) {
+    if (ToLower(url_).starts_with("http://")) {
       SetCurlOptionsForHttp();
-    } else if (android::base::StartsWith(ToLower(url_), "https://")) {
+    } else if (ToLower(url_).starts_with("https://")) {
       SetCurlOptionsForHttps();
 #ifdef __ANDROID__
-    } else if (android::base::StartsWith(ToLower(url_), "file://")) {
+    } else if (ToLower(url_).starts_with("file://")) {
       SetCurlOptionsForFile();
 #endif  // __ANDROID__
     } else {
@@ -806,7 +806,7 @@ void LibcurlHttpFetcher::CleanUp() {
 
 void LibcurlHttpFetcher::GetHttpResponseCode() {
   long http_response_code = 0;  // NOLINT(runtime/int) - curl needs long.
-  if (android::base::StartsWith(ToLower(url_), "file://")) {
+  if (ToLower(url_).starts_with("file://")) {
     // Fake out a valid response code for file:// URLs.
     http_response_code_ = 299;
   } else if (curl_easy_getinfo(curl_handle_,

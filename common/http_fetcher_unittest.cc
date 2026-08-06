@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <base/bind.h>
 #include <base/location.h>
 #include <base/logging.h>
@@ -88,9 +88,9 @@ namespace chromeos_update_engine {
 static const char* kUnusedUrl = "unused://unused";
 
 static inline string LocalServerUrlForPath(in_port_t port, const string& path) {
-  string port_str = (port ? android::base::StringPrintf(":%hu", port) : "");
-  return android::base::StringPrintf(
-      "http://127.0.0.1%s%s", port_str.c_str(), path.c_str());
+  string port_str = (port ? android::base::StrCat(":", std::to_string(port)) : "");
+  return android::base::StrCat(
+      "http://127.0.0.1", port_str, path);
 }
 
 //
@@ -272,7 +272,7 @@ class LibcurlHttpFetcherFactory : public AnyHttpFetcherFactory {
 
   string BigUrl(in_port_t port) const override {
     return LocalServerUrlForPath(
-        port, android::base::StringPrintf("/download/%d", kBigLength));
+        port, android::base::StrCat("/download/", std::to_string(kBigLength)));
   }
   string SmallUrl(in_port_t port) const override {
     return LocalServerUrlForPath(port, "/foo");
@@ -774,11 +774,14 @@ TYPED_TEST(HttpFetcherTest, FlakyTest) {
                    fetcher.get(),
                    LocalServerUrlForPath(
                        server->GetPort(),
-                       android::base::StringPrintf("/flaky/%d/%d/%d/%d",
-                                                   kBigLength,
-                                                   kFlakyTruncateLength,
-                                                   kFlakySleepEvery,
-                                                   kFlakySleepSecs))));
+                       android::base::StrCat("/flaky/",
+                                              std::to_string(kBigLength),
+                                              "/",
+                                              std::to_string(kFlakyTruncateLength),
+                                              "/",
+                                              std::to_string(kFlakySleepEvery),
+                                              "/",
+                                              std::to_string(kFlakySleepSecs)))));
     this->loop_.Run();
 
     // verify the data we get back
@@ -911,11 +914,14 @@ TYPED_TEST(HttpFetcherTest, ServerDiesTest) {
                  fetcher.get(),
                  LocalServerUrlForPath(
                      port,
-                     android::base::StringPrintf("/flaky/%d/%d/%d/%d",
-                                                 kBigLength,
-                                                 kFlakyTruncateLength,
-                                                 kFlakySleepEvery,
-                                                 kFlakySleepSecs))));
+                     android::base::StrCat("/flaky/",
+                                            std::to_string(kBigLength),
+                                            "/",
+                                            std::to_string(kFlakyTruncateLength),
+                                            "/",
+                                            std::to_string(kFlakySleepEvery),
+                                            "/",
+                                            std::to_string(kFlakySleepSecs)))));
   this->loop_.Run();
   EXPECT_EQ(1, delegate.times_transfer_complete_called_);
   EXPECT_EQ(0, delegate.times_transfer_terminated_called_);
@@ -944,11 +950,14 @@ TYPED_TEST(HttpFetcherTest, TerminateTransferWhenServerDiedTest) {
                  fetcher.get(),
                  LocalServerUrlForPath(
                      port,
-                     android::base::StringPrintf("/flaky/%d/%d/%d/%d",
-                                                 kBigLength,
-                                                 kFlakyTruncateLength,
-                                                 kFlakySleepEvery,
-                                                 kFlakySleepSecs))));
+                     android::base::StrCat("/flaky/",
+                                           std::to_string(kBigLength),
+                                           "/",
+                                           std::to_string(kFlakyTruncateLength),
+                                           "/",
+                                           std::to_string(kFlakySleepEvery),
+                                           "/",
+                                           std::to_string(kFlakySleepSecs)))));
   // Terminating the transfer after 3 seconds gives it a chance to contact the
   // server and enter the retry loop.
   this->loop_.PostDelayedTask(FROM_HERE,
@@ -1035,8 +1044,11 @@ TYPED_TEST(HttpFetcherTest, SimpleRedirectTest) {
   ASSERT_TRUE(server->started_);
 
   for (size_t c = 0; c < base::size(kRedirectCodes); ++c) {
-    const string url = android::base::StringPrintf(
-        "/redirect/%d/download/%d", kRedirectCodes[c], kMediumLength);
+    const string url = android::base::StrCat(
+        "/redirect/",
+        std::to_string(kRedirectCodes[c]),
+        "/download/",
+        std::to_string(kMediumLength));
     RedirectTest(server.get(), true, url, this->test_.NewLargeFetcher());
   }
 }
@@ -1050,10 +1062,10 @@ TYPED_TEST(HttpFetcherTest, MaxRedirectTest) {
 
   string url;
   for (int r = 0; r < kDownloadMaxRedirects; r++) {
-    url += android::base::StringPrintf(
-        "/redirect/%d", kRedirectCodes[r % base::size(kRedirectCodes)]);
+    url += android::base::StrCat(
+        "/redirect/", std::to_string(kRedirectCodes[r % base::size(kRedirectCodes)]));
   }
-  url += android::base::StringPrintf("/download/%d", kMediumLength);
+  url += android::base::StrCat("/download/", std::to_string(kMediumLength));
   RedirectTest(server.get(), true, url, this->test_.NewLargeFetcher());
 }
 
@@ -1066,10 +1078,10 @@ TYPED_TEST(HttpFetcherTest, BeyondMaxRedirectTest) {
 
   string url;
   for (int r = 0; r < kDownloadMaxRedirects + 1; r++) {
-    url += android::base::StringPrintf(
-        "/redirect/%d", kRedirectCodes[r % base::size(kRedirectCodes)]);
+    url += android::base::StrCat(
+        "/redirect/", std::to_string(kRedirectCodes[r % base::size(kRedirectCodes)]));
   }
-  url += android::base::StringPrintf("/download/%d", kMediumLength);
+  url += android::base::StrCat("/download/", std::to_string(kMediumLength));
   RedirectTest(server.get(), false, url, this->test_.NewLargeFetcher());
 }
 
@@ -1121,7 +1133,7 @@ void MultiTest(HttpFetcher* fetcher_in,
                                                   e = ranges.end();
        it != e;
        ++it) {
-    string tmp_str = android::base::StringPrintf("%jd+", it->first);
+    string tmp_str = android::base::StrCat(std::to_string(it->first), "+");
     if (it->second > 0) {
       android::base::StringAppendF(&tmp_str, "%jd", it->second);
       multi_fetcher->AddRange(it->first, it->second);
@@ -1260,8 +1272,8 @@ TYPED_TEST(HttpFetcherTest, MultiHttpFetcherErrorIfOffsetRecoverableTest) {
   MultiTest(this->test_.NewLargeFetcher(3),
             this->test_.fake_hardware(),
             LocalServerUrlForPath(server->GetPort(),
-                                  android::base::StringPrintf(
-                                      "/error-if-offset/%d/2", kBigLength)),
+                                  android::base::StrCat(
+                                      "/error-if-offset/", std::to_string(kBigLength), "/2")),
             ranges,
             "abcdefghijabcdefghijabcdejabcdefghijabcdef",
             kBigLength - (99 - 25),
@@ -1283,8 +1295,8 @@ TYPED_TEST(HttpFetcherTest, MultiHttpFetcherErrorIfOffsetUnrecoverableTest) {
   MultiTest(this->test_.NewLargeFetcher(),
             this->test_.fake_hardware(),
             LocalServerUrlForPath(server->GetPort(),
-                                  android::base::StringPrintf(
-                                      "/error-if-offset/%d/3", kBigLength)),
+                                  android::base::StrCat(
+                                      "/error-if-offset/", std::to_string(kBigLength), "/3")),
             ranges,
             "abcdefghijabcdefghijabcde",  // only received the first chunk
             25,

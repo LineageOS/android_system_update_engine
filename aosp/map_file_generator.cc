@@ -16,7 +16,7 @@
 
 #include <array>
 
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <android-base/unique_fd.h>
 #include <fcntl.h>
 #include <sparse/sparse.h>
@@ -60,10 +60,10 @@ int WriteBlockMap(const char* img,
         output_line.append(std::to_string(extent.start_block()));
         continue;
       }
-      const auto extent_str = android::base::StringPrintf(
-          "%lu-%lu",
-          extent.start_block(),
-          extent.start_block() + extent.num_blocks() - 1);
+      const auto extent_str = android::base::StrCat(
+          std::to_string(extent.start_block()),
+          "-",
+          std::to_string(extent.start_block() + extent.num_blocks() - 1));
       output_line.append(extent_str);
     }
     output_line.append("\n");

@@ -30,7 +30,7 @@
 #if BASE_VER < 780000  // Android
 #include <base/message_loop/message_loop.h>
 #endif  // BASE_VER < 780000
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #if BASE_VER >= 780000  // CrOS
 #include <base/task/single_thread_task_executor.h>
 #endif  // BASE_VER >= 780000
@@ -135,8 +135,8 @@ class PostinstallRunnerActionTest : public ::testing::Test {
 
   void SuspendRunningAction() {
     if (!postinstall_action_ || !postinstall_action_->current_command_ ||
-        test_utils::Readlink(android::base::StringPrintf(
-            "/proc/%d/fd/0", postinstall_action_->current_command_)) !=
+        test_utils::Readlink(android::base::StrCat(
+            "/proc/", std::to_string(postinstall_action_->current_command_), "/fd/0")) !=
             "/dev/zero") {
       // We need to wait for the postinstall command to start and flag that it
       // is ready by redirecting its input to /dev/zero.

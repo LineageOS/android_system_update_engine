@@ -18,7 +18,6 @@
 
 #include <base/format_macros.h>
 #include <base/strings/string_number_conversions.h>
-#include <android-base/stringprintf.h>
 
 #include "update_engine/common/utils.h"
 #include "update_engine/payload_consumer/payload_constants.h"

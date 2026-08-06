@@ -585,7 +585,7 @@ TEST_F(DeltaDiffUtilsTest, IdenticalBlocksAreCopiedFromSource) {
   ASSERT_EQ(expected_op_extents.size(), aops_.size());
   for (size_t i = 0; i < aops_.size() && i < expected_op_extents.size(); ++i) {
     SCOPED_TRACE(
-        android::base::StringPrintf("Failed on operation number %" PRIuS, i));
+        android::base::StrCat("Failed on operation number ", std::to_string(i)));
     const AnnotatedOperation& aop = aops_[i];
     ASSERT_EQ(InstallOperation::SOURCE_COPY, aop.op.type());
     ASSERT_EQ(1, aop.op.src_extents_size());
@@ -683,7 +683,7 @@ TEST_F(DeltaDiffUtilsTest, ZeroBlocksUseReplaceBz) {
   ASSERT_EQ(expected_op_extents.size(), aops_.size());
   for (size_t i = 0; i < aops_.size() && i < expected_op_extents.size(); ++i) {
     SCOPED_TRACE(
-        android::base::StringPrintf("Failed on operation number %" PRIuS, i));
+        android::base::StrCat("Failed on operation number ", std::to_string(i)));
     const AnnotatedOperation& aop = aops_[i];
     ASSERT_EQ(InstallOperation::REPLACE_BZ, aop.op.type());
     ASSERT_EQ(0, aop.op.src_extents_size());

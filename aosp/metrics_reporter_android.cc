@@ -33,7 +33,6 @@
 #include "update_engine/common/constants.h"
 #include "update_engine/payload_consumer/install_plan.h"
 
-using android::base::EndsWith;
 using android::fs_mgr::GetPartitionGroupName;
 using android::fs_mgr::LpMetadata;
 using android::fs_mgr::MetadataBuilder;
@@ -103,7 +102,7 @@ void MetricsReporterAndroid::ReportUpdateAttemptMetrics(
       super_partition_size_bytes = GetTotalSuperPartitionSize(*metadata);
 
       for (const auto& group : metadata->groups) {
-        if (EndsWith(GetPartitionGroupName(group), fs_mgr_get_slot_suffix())) {
+        if (GetPartitionGroupName(group).ends_with(fs_mgr_get_slot_suffix())) {
           slot_size_bytes += group.maximum_size;
         }
       }

@@ -18,7 +18,7 @@
 
 #include <string>
 
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
@@ -45,10 +45,11 @@ class MockCertificateCheckObserver : public CertificateChecker::Observer {
 class CertificateCheckerTest : public testing::Test {
  protected:
   void SetUp() override {
-    cert_key_ = android::base::StringPrintf("%s-%d-%d",
-                                            cert_key_prefix_.c_str(),
-                                            static_cast<int>(server_to_check_),
-                                            depth_);
+    cert_key_ = android::base::StrCat(cert_key_prefix_,
+                                       "-",
+                                       std::to_string(static_cast<int>(server_to_check_)),
+                                       "-",
+                                       std::to_string(depth_));
     cert_checker.Init();
     cert_checker.SetObserver(&observer_);
   }

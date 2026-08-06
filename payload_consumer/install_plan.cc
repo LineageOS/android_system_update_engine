@@ -22,7 +22,6 @@
 #include <base/format_macros.h>
 #include <base/logging.h>
 #include <base/strings/string_number_conversions.h>
-#include <android-base/stringprintf.h>
 #include <android-base/unique_fd.h>
 #include <sys/stat.h>
 
@@ -83,7 +82,7 @@ void InstallPlan::Dump() const {
 
 string InstallPlan::ToString() const {
   string url_str = download_url;
-  if (android::base::StartsWith(ToLower(url_str), "fd://")) {
+  if (ToLower(url_str).starts_with("fd://")) {
     int fd = std::stoi(url_str.substr(strlen("fd://")));
     url_str = utils::GetFilePath(fd);
   }

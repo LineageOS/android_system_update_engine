@@ -32,7 +32,6 @@
 #include <android-base/strings.h>
 #include <base/files/file_util.h>
 #include <base/logging.h>
-#include <android-base/stringprintf.h>
 #include <bootloader_message/bootloader_message.h>
 #include <fs_mgr.h>
 #include <fs_mgr_dm_linear.h>
@@ -61,7 +60,7 @@
 using android::base::GetBoolProperty;
 using android::base::GetProperty;
 using android::base::Join;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::dm::DeviceMapper;
 using android::dm::DmDeviceState;
 using android::fs_mgr::CreateLogicalPartition;
@@ -877,13 +876,12 @@ bool DynamicPartitionControlAndroid::CheckSuperPartitionAllocatableSpace(
 
   uint64_t full_space = builder->AllocatableSpace();
   uint64_t half_space = full_space / 2;
-  constexpr const char* fmt =
-      "The maximum size of all groups for the target slot (%" PRIu64
-      ") has exceeded %sallocatable space for dynamic partitions %" PRIu64 ".";
   switch (GetSpaceLimit(use_snapshot)) {
     case SpaceLimit::ERROR_IF_EXCEEDED_HALF_OF_SUPER: {
       if (sum_groups > half_space) {
-        LOG(ERROR) << StringPrintf(fmt, sum_groups, "HALF OF ", half_space);
+        LOG(ERROR) << "The maximum size of all groups for the target slot (" << sum_groups
+                   << ") has exceeded HALF OF allocatable space for dynamic partitions "
+                   << half_space << ".";
         return false;
       }
       // If test passes, it implies that the following two conditions also pass.
@@ -891,8 +889,9 @@ bool DynamicPartitionControlAndroid::CheckSuperPartitionAllocatableSpace(
     }
     case SpaceLimit::WARN_IF_EXCEEDED_HALF_OF_SUPER: {
       if (sum_groups > half_space) {
-        LOG(WARNING) << StringPrintf(fmt, sum_groups, "HALF OF ", half_space)
-                     << " This is allowed for downgrade or secondary OTA on "
+        LOG(WARNING) << "The maximum size of all groups for the target slot (" << sum_groups
+                     << ") has exceeded HALF OF allocatable space for dynamic partitions "
+                     << half_space << ". This is allowed for downgrade or secondary OTA on "
                         "retrofit VAB device.";
       }
       // still check sum(groups) < super
@@ -900,8 +899,9 @@ bool DynamicPartitionControlAndroid::CheckSuperPartitionAllocatableSpace(
     }
     case SpaceLimit::ERROR_IF_EXCEEDED_SUPER: {
       if (sum_groups > full_space) {
-        LOG(ERROR) << android::base::StringPrintf(
-            fmt, sum_groups, "", full_space);
+        LOG(ERROR) << "The maximum size of all groups for the target slot (" << sum_groups
+                   << ") has exceeded allocatable space for dynamic partitions " << full_space
+                   << ".";
         return false;
       }
       break;
