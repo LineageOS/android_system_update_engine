@@ -1065,8 +1065,18 @@ void UpdateAttempterAndroid::CollectAndReportUpdateMetricsOnUpdateFinished(
       metrics_utils::GetPersistedValue(kPrefsUpdateBootTimestampStart, prefs_));
   Time monotonic_time_start = Time::FromInternalValue(
       metrics_utils::GetPersistedValue(kPrefsUpdateTimestampStart, prefs_));
-  TimeDelta duration = clock_->GetBootTime() - boot_time_start;
-  TimeDelta duration_uptime = clock_->GetMonotonicTime() - monotonic_time_start;
+
+  // If start timestamps are lost they default to a null Time (0),
+  // we send -1 minute as a sentinel value
+  TimeDelta duration = base::TimeDelta::FromMinutes(-1);
+  if (!boot_time_start.is_null()) {
+    duration = clock_->GetBootTime() - boot_time_start;
+  }
+
+  TimeDelta duration_uptime = base::TimeDelta::FromMinutes(-1);
+  if (!monotonic_time_start.is_null()) {
+    duration_uptime = clock_->GetMonotonicTime() - monotonic_time_start;
+  }
 
   metrics_reporter_->ReportUpdateAttemptMetrics(
       static_cast<int>(attempt_number),
