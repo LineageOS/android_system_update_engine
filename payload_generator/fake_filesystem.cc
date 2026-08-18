@@ -41,6 +41,8 @@ void FakeFilesystem::AddFile(const std::string& filename,
   File file;
   file.name = filename;
   file.extents = extents;
+  file.file_stat.st_ino = files_.size() + 1;
+  file.file_stat.st_mode = S_IFREG | 0644;
   for (const Extent& extent : extents) {
     EXPECT_LE(0U, extent.start_block());
     EXPECT_LE(extent.start_block() + extent.num_blocks(), block_count_);
