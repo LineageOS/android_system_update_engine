@@ -148,4 +148,34 @@ TEST_F(CleanupPreviousUpdateActionTest, VabSlotNotReady) {
       << "Merge should not be started until slot is marked successful";
 }
 
+// Verifies that CleanupPreviousUpdateAction deletes the merge report
+// after successfully reporting the merge metrics.
+TEST_F(CleanupPreviousUpdateActionTest, ReportMergeStatsDeletesReport) {
+#if !defined(__ANDROID_RECOVERY__) && !defined(UE_DISABLE_STATS)
+  // 1. Setup a dummy SnapshotMergeReport with a completed state so that
+  //    ReportMergeStats() proceeds to report metrics and clean up.
+  android::snapshot::SnapshotMergeReport report;
+  report.set_state(android::snapshot::UpdateState::MergeCompleted);
+
+  // 2. Set expectations on the MockSnapshotManager.
+  //    We expect ReadMergeReport to return our dummy report, and
+  //    DeleteMergeReport to be called exactly once.
+  EXPECT_CALL(mock_snapshot_, ReadMergeReport()).WillOnce(Return(report));
+  EXPECT_CALL(mock_snapshot_, DeleteMergeReport()).Times(1);
+
+  // 3. Mock dynamic partition control features queried during stats reporting.
+  EXPECT_CALL(dynamic_control_, GetVirtualAbCompressionFeatureFlag())
+      .WillRepeatedly(Return(LAUNCH));
+  EXPECT_CALL(dynamic_control_, GetVirtualAbCompressionXorFeatureFlag())
+      .WillRepeatedly(Return(LAUNCH));
+
+  // 4. Mock Prefs calls to avoid un-mocked expectation warnings.
+  EXPECT_CALL(mock_prefs_, GetInt64(_, _)).WillRepeatedly(Return(false));
+  EXPECT_CALL(mock_prefs_, Delete(_)).WillRepeatedly(Return(true));
+
+  // 5. Trigger ActionCompleted, which internally calls ReportMergeStats().
+  action_.ActionCompleted(ErrorCode::kSuccess);
+#endif
+}
+
 }  // namespace chromeos_update_engine
