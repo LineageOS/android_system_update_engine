@@ -84,7 +84,7 @@ bool ParseRequest(int fd, HttpRequest* request) {
       exit(RC_ERR_READ);
     }
     headers.append(buf, r);
-  } while (!android::base::EndsWith(headers, EOL EOL));
+  } while (!headers.ends_with(EOL EOL));
 
   LOG(INFO) << "got headers:\n--8<------8<------8<------8<----\n"
             << headers << "\n--8<------8<------8<------8<----";
@@ -113,17 +113,17 @@ bool ParseRequest(int fd, HttpRequest* request) {
       CHECK_EQ(terms.size(), static_cast<vector<string>::size_type>(2));
       string& range = terms[1];
       LOG(INFO) << "range attribute: " << range;
-      CHECK(android::base::StartsWith(range, "bytes=") &&
+      CHECK(range.starts_with("bytes=") &&
             range.find('-') != string::npos);
       request->start_offset = atoll(range.c_str() + strlen("bytes="));
       // Decode end offset and increment it by one (so it is non-inclusive).
       if (range.find('-') < range.length() - 1)
         request->end_offset = atoll(range.c_str() + range.find('-') + 1) + 1;
       request->return_code = kHttpResponsePartialContent;
-      string tmp_str = android::base::StringPrintf(
-          "decoded range offsets: "
-          "start=%jd end=",
-          (intmax_t)request->start_offset);
+      string tmp_str = android::base::StrCat(
+          "decoded range offsets: start=",
+          std::to_string((intmax_t)request->start_offset),
+          " end=");
       if (request->end_offset > 0)
         android::base::StringAppendF(
             &tmp_str, "%jd (non-inclusive)", (intmax_t)request->end_offset);
@@ -398,7 +398,7 @@ void HandleRedirect(int fd, const HttpRequest& request) {
       0)
     return;
   WriteString(fd, "Connection: close" EOL);
-  WriteString(fd, "Location: " + url + EOL);
+  WriteString(fd, "Location: " + url + EOL EOL);
 }
 
 // Generate a page not found error response with actual text payload. Return
@@ -521,10 +521,10 @@ void HandleConnection(int fd) {
   LOG(INFO) << "pid(" << getpid() << "): handling url " << url;
   if (url == "/quitquitquit") {
     HandleQuit(fd);
-  } else if (android::base::StartsWith(url, "/download/")) {
+  } else if (url.starts_with("/download/")) {
     const UrlTerms terms(url, 2);
     HandleGet(fd, request, terms.GetSizeT(1));
-  } else if (android::base::StartsWith(url, "/flaky/")) {
+  } else if (url.starts_with("/flaky/")) {
     const UrlTerms terms(url, 5);
     HandleGet(fd,
               request,
@@ -536,7 +536,7 @@ void HandleConnection(int fd) {
     HandleRedirect(fd, request);
   } else if (url == "/error") {
     HandleError(fd, request);
-  } else if (android::base::StartsWith(url, "/error-if-offset/")) {
+  } else if (url.starts_with("/error-if-offset/")) {
     const UrlTerms terms(url, 3);
     HandleErrorIfOffset(fd, request, terms.GetSizeT(1), terms.GetInt(2));
   } else if (url == "/echo-headers") {
@@ -631,7 +631,7 @@ int main(int argc, char** argv) {
   // file to prevent the spawning process from waiting indefinitely for this
   // message.
   string listening_msg =
-      android::base::StringPrintf("%s%hu", kListeningMsgPrefix, port);
+      android::base::StrCat(kListeningMsgPrefix, std::to_string(port));
   LOG(INFO) << listening_msg;
   CHECK_EQ(write(report_fd, listening_msg.c_str(), listening_msg.length()),
            static_cast<int>(listening_msg.length()));

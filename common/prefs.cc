@@ -202,14 +202,14 @@ bool Prefs::FileStorage::CreateTemporaryPrefs() {
   std::error_code e;
   std::filesystem::copy(source_directory,
                         destination_directory,
-                        std::filesystem::copy_options::recursive,
+                        std::filesystem::copy_options::recursive |
+                            std::filesystem::copy_options::create_hard_links,
                         e);
   if (e) {
     LOG(ERROR) << "failed to copy prefs to prefs_tmp: " << e.message();
     DeleteTemporaryPrefs();
     return false;
   }
-  utils::FsyncDirectoryContents(destination_directory.c_str());
 
   return true;
 }

@@ -547,6 +547,7 @@ void CleanupPreviousUpdateAction::ReportMergeStats() {
                       verification_time_ms);
   prefs_->Delete(kPrefsMetricsInstallDuration);
   prefs_->Delete(kPrefsMetricsVerifyingDuration);
+  snapshot_->DeleteMergeReport();
 #endif
 }
 

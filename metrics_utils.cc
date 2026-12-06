@@ -104,27 +104,15 @@ metrics::AttemptResult GetAttemptResult(ErrorCode code) {
     // We should never get these errors in the update-attempt stage so
     // return internal error if this happens.
     case ErrorCode::kError:
-    case ErrorCode::kOmahaRequestXMLParseError:
-    case ErrorCode::kOmahaRequestError:
-    case ErrorCode::kOmahaResponseHandlerError:
     case ErrorCode::kDownloadStateInitializationError:
-    case ErrorCode::kOmahaRequestEmptyResponseError:
     case ErrorCode::kDownloadInvalidMetadataSignature:
-    case ErrorCode::kOmahaResponseInvalid:
-    case ErrorCode::kOmahaUpdateIgnoredPerPolicy:
-    case ErrorCode::kOmahaErrorInHTTPResponse:
     case ErrorCode::kDownloadMetadataSignatureMissingError:
-    case ErrorCode::kOmahaUpdateDeferredForBackoff:
     case ErrorCode::kPostinstallPowerwashError:
     case ErrorCode::kUpdateCanceledByChannelChange:
-    case ErrorCode::kOmahaRequestXMLHasEntityDecl:
-    case ErrorCode::kOmahaUpdateIgnoredOverCellular:
     case ErrorCode::kNoUpdate:
-    case ErrorCode::kFirstActiveOmahaPingSentPersistenceError:
     case ErrorCode::kPackageExcludedFromUpdate:
       return metrics::AttemptResult::kInternalError;
 
-    case ErrorCode::kOmahaUpdateDeferredPerPolicy:
     case ErrorCode::kNonCriticalUpdateInOOBE:
       return metrics::AttemptResult::kUpdateSkipped;
 
@@ -132,11 +120,9 @@ metrics::AttemptResult GetAttemptResult(ErrorCode code) {
     // the compiler doesn't know that. Just break out so we can warn and
     // return |kInternalError|.
     case ErrorCode::kUmaReportedMax:
-    case ErrorCode::kOmahaRequestHTTPResponseBase:
     case ErrorCode::kDevModeFlag:
     case ErrorCode::kResumedFlag:
     case ErrorCode::kTestImageFlag:
-    case ErrorCode::kTestOmahaUrlFlag:
     case ErrorCode::kSpecialFlags:
     case ErrorCode::kUpdateProcessing:
     case ErrorCode::kUpdateAlreadyInstalled:
@@ -151,22 +137,7 @@ metrics::DownloadErrorCode GetDownloadErrorCode(ErrorCode code) {
   ErrorCode base_code = static_cast<ErrorCode>(
       static_cast<int>(code) & ~static_cast<int>(ErrorCode::kSpecialFlags));
 
-  if (base_code >= ErrorCode::kOmahaRequestHTTPResponseBase) {
-    int http_status =
-        static_cast<int>(base_code) -
-        static_cast<int>(ErrorCode::kOmahaRequestHTTPResponseBase);
-    if (http_status >= 200 && http_status <= 599) {
-      return static_cast<metrics::DownloadErrorCode>(
-          static_cast<int>(metrics::DownloadErrorCode::kHttpStatus200) +
-          http_status - 200);
-    } else if (http_status == 0) {
-      // The code is using HTTP Status 0 for "Unable to get http
-      // response code."
-      return metrics::DownloadErrorCode::kDownloadError;
-    }
-    LOG(WARNING) << "Unexpected HTTP status code " << http_status;
-    return metrics::DownloadErrorCode::kHttpStatusOther;
-  }
+
 
   switch (base_code) {
     // Unfortunately, ErrorCode::kDownloadTransferError is returned for a wide
@@ -188,8 +159,6 @@ metrics::DownloadErrorCode GetDownloadErrorCode(ErrorCode code) {
     // out so we can warn and return InputMalformed.
     case ErrorCode::kSuccess:
     case ErrorCode::kError:
-    case ErrorCode::kOmahaRequestError:
-    case ErrorCode::kOmahaResponseHandlerError:
     case ErrorCode::kFilesystemCopierError:
     case ErrorCode::kPostinstallRunnerError:
     case ErrorCode::kPostInstallMountError:
@@ -217,32 +186,22 @@ metrics::DownloadErrorCode GetDownloadErrorCode(ErrorCode code) {
     case ErrorCode::kDownloadOperationHashVerificationError:
     case ErrorCode::kDownloadOperationExecutionError:
     case ErrorCode::kDownloadOperationHashMismatch:
-    case ErrorCode::kOmahaRequestEmptyResponseError:
-    case ErrorCode::kOmahaRequestXMLParseError:
     case ErrorCode::kDownloadInvalidMetadataSize:
     case ErrorCode::kDownloadInvalidMetadataSignature:
-    case ErrorCode::kOmahaResponseInvalid:
-    case ErrorCode::kOmahaUpdateIgnoredPerPolicy:
-    case ErrorCode::kOmahaUpdateDeferredPerPolicy:
     case ErrorCode::kNonCriticalUpdateInOOBE:
-    case ErrorCode::kOmahaErrorInHTTPResponse:
     case ErrorCode::kDownloadOperationHashMissingError:
     case ErrorCode::kDownloadMetadataSignatureMissingError:
-    case ErrorCode::kOmahaUpdateDeferredForBackoff:
     case ErrorCode::kPostinstallPowerwashError:
     case ErrorCode::kUpdateCanceledByChannelChange:
     case ErrorCode::kPostinstallFirmwareRONotUpdatable:
     case ErrorCode::kUnsupportedMajorPayloadVersion:
     case ErrorCode::kUnsupportedMinorPayloadVersion:
-    case ErrorCode::kOmahaRequestXMLHasEntityDecl:
     case ErrorCode::kFilesystemVerifierError:
     case ErrorCode::kUserCanceled:
-    case ErrorCode::kOmahaUpdateIgnoredOverCellular:
     case ErrorCode::kPayloadTimestampError:
     case ErrorCode::kUpdatedButNotActive:
     case ErrorCode::kNoUpdate:
     case ErrorCode::kRollbackNotPossible:
-    case ErrorCode::kFirstActiveOmahaPingSentPersistenceError:
     case ErrorCode::kVerityCalculationError:
     case ErrorCode::kNotEnoughSpace:
     case ErrorCode::kDeviceCorrupted:
@@ -255,11 +214,9 @@ metrics::DownloadErrorCode GetDownloadErrorCode(ErrorCode code) {
     // the compiler doesn't know that. Just break out so we can warn and
     // return |kInputMalformed|.
     case ErrorCode::kUmaReportedMax:
-    case ErrorCode::kOmahaRequestHTTPResponseBase:
     case ErrorCode::kDevModeFlag:
     case ErrorCode::kResumedFlag:
     case ErrorCode::kTestImageFlag:
-    case ErrorCode::kTestOmahaUrlFlag:
     case ErrorCode::kSpecialFlags:
       LOG(ERROR) << "Unexpected error code " << base_code;
       break;

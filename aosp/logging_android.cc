@@ -32,7 +32,6 @@
 #include <android-base/unique_fd.h>
 #include <base/files/dir_reader_posix.h>
 #include <base/logging.h>
-#include <android-base/stringprintf.h>
 #include <log/log.h>
 
 #include "android/log.h"
@@ -92,10 +91,10 @@ void DeleteOldLogs(const string& kLogsRoot) {
 string SetupLogFile(const string& kLogsRoot) {
   DeleteOldLogs(kLogsRoot);
 
-  return android::base::StringPrintf(
-      "%s/update_engine.%s",
-      kLogsRoot.c_str(),
-      utils::GetTimeAsString(::time(nullptr)).c_str());
+  return android::base::StrCat(
+      kLogsRoot,
+      "/update_engine.",
+      utils::GetTimeAsString(::time(nullptr)));
 }
 
 const char* LogPriorityToCString(int priority) {

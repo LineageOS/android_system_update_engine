@@ -25,7 +25,7 @@
 
 #include <base/files/file_path.h>
 #include <base/files/file_util.h>
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 #include <gmock/gmock-matchers.h>
 #include <google/protobuf/repeated_field.h>
 #include <gtest/gtest.h>
@@ -125,7 +125,6 @@ enum OperationHashTest {
 class DeltaPerformerIntegrationTest : public ::testing::Test {
  public:
   void RunManifestValidation(const DeltaArchiveManifest& manifest,
-                             uint64_t major_version,
                              ErrorCode expected) {
     FakePrefs prefs;
     InstallPlan::Payload payload;
@@ -144,7 +143,6 @@ class DeltaPerformerIntegrationTest : public ::testing::Test {
 
     // The Manifest we are validating.
     performer.manifest_.CopyFrom(manifest);
-    performer.major_payload_version_ = major_version;
 
     ASSERT_EQ(expected, performer.ValidateManifest());
   }
@@ -249,7 +247,7 @@ static void SignGeneratedShellPayloadWithKeys(
     ASSERT_TRUE(
         PayloadSigner::GetMaximumSignatureSize(key_path, &signature_size));
     signature_size_strings.push_back(
-        android::base::StringPrintf("%zu", signature_size));
+        std::to_string(signature_size));
   }
   string signature_size_string =
       android::base::Join(signature_size_strings, ":");
@@ -257,14 +255,16 @@ static void SignGeneratedShellPayloadWithKeys(
   ScopedTempFile hash_file("hash.XXXXXX"), metadata_hash_file("hash.XXXXXX");
   string delta_generator_path = GetBuildArtifactsPath("delta_generator");
   ASSERT_EQ(0,
-            System(android::base::StringPrintf(
-                "%s -in_file=%s -signature_size=%s -out_hash_file=%s "
-                "-out_metadata_hash_file=%s",
-                delta_generator_path.c_str(),
-                payload_path.c_str(),
-                signature_size_string.c_str(),
-                hash_file.path().c_str(),
-                metadata_hash_file.path().c_str())));
+            System(android::base::StrCat(
+                delta_generator_path,
+                " -in_file=",
+                payload_path,
+                " -signature_size=",
+                signature_size_string,
+                " -out_hash_file=",
+                hash_file.path(),
+                " -out_metadata_hash_file=",
+                metadata_hash_file.path())));
 
   // Sign the hash with all private keys.
   list<ScopedTempFile> sig_files, metadata_sig_files;
@@ -296,22 +296,24 @@ static void SignGeneratedShellPayloadWithKeys(
   // Add the signature to the payload.
   ASSERT_EQ(
       0,
-      System(android::base::StringPrintf("%s --signature_size=%s -in_file=%s "
-                                         "-payload_signature_file=%s "
-                                         "-metadata_signature_file=%s "
-                                         "-out_file=%s",
-                                         delta_generator_path.c_str(),
-                                         signature_size_string.c_str(),
-                                         payload_path.c_str(),
-                                         sig_files_string.c_str(),
-                                         metadata_sig_files_string.c_str(),
-                                         payload_path.c_str())));
+      System(android::base::StrCat(delta_generator_path,
+                                   " --signature_size=",
+                                   signature_size_string,
+                                   " -in_file=",
+                                   payload_path,
+                                   " -payload_signature_file=",
+                                   sig_files_string,
+                                   " -metadata_signature_file=",
+                                   metadata_sig_files_string,
+                                   " -out_file=",
+                                   payload_path)));
 
   int verify_result =
-      System(android::base::StringPrintf("%s -in_file=%s -public_key=%s",
-                                         delta_generator_path.c_str(),
-                                         payload_path.c_str(),
-                                         public_key_path.c_str()));
+      System(android::base::StrCat(delta_generator_path,
+                                   " -in_file=",
+                                   payload_path,
+                                   " -public_key=",
+                                   public_key_path));
 
   if (verification_success) {
     ASSERT_EQ(0, verify_result);
@@ -416,30 +418,30 @@ static void GenerateDeltaFile(bool full_kernel,
                             std::end(kRandomString));
     }
     ASSERT_TRUE(utils::WriteFile(
-        android::base::StringPrintf("%s/hardtocompress", a_mnt.c_str()).c_str(),
+        android::base::StrCat(a_mnt, "/hardtocompress").c_str(),
         hardtocompress.data(),
         hardtocompress.size()));
 
     brillo::Blob zeros(16 * 1024, 0);
     ASSERT_EQ(static_cast<int>(zeros.size()),
-              base::WriteFile(base::FilePath(android::base::StringPrintf(
-                                  "%s/move-to-sparse", a_mnt.c_str())),
+              base::WriteFile(base::FilePath(android::base::StrCat(
+                                  a_mnt, "/move-to-sparse")),
                               reinterpret_cast<const char*>(zeros.data()),
                               zeros.size()));
 
     ASSERT_TRUE(WriteSparseFile(
-        android::base::StringPrintf("%s/move-from-sparse", a_mnt.c_str()),
+        android::base::StrCat(a_mnt, "/move-from-sparse"),
         16 * 1024));
 
     ASSERT_TRUE(WriteByteAtOffset(
-        android::base::StringPrintf("%s/move-semi-sparse", a_mnt.c_str()),
+        android::base::StrCat(a_mnt, "/move-semi-sparse"),
         4096));
 
     // Write 1 MiB of 0xff to try to catch the case where writing a bsdiff
     // patch fails to zero out the final block.
     brillo::Blob ones(1024 * 1024, 0xff);
     ASSERT_TRUE(utils::WriteFile(
-        android::base::StringPrintf("%s/ones", a_mnt.c_str()).c_str(),
+        android::base::StrCat(a_mnt, "/ones").c_str(),
         ones.data(),
         ones.size()));
   }
@@ -508,7 +510,7 @@ static void GenerateDeltaFile(bool full_kernel,
                             std::end(kRandomString));
     }
     ASSERT_TRUE(utils::WriteFile(
-        android::base::StringPrintf("%s/hardtocompress", b_mnt.c_str()).c_str(),
+        android::base::StrCat(b_mnt, "/hardtocompress").c_str(),
         hardtocompress.data(),
         hardtocompress.size()));
   }
@@ -771,11 +773,11 @@ static void ApplyDeltaFile(bool full_kernel,
   // Update the A image in place.
   InstallPlan* install_plan = &state->install_plan;
   install_plan->hash_checks_mandatory = hash_checks_mandatory;
-  install_plan->payloads = {{.size = state->delta.size(),
-                             .metadata_size = state->metadata_size,
-                             .type = (full_kernel && full_rootfs)
-                                         ? InstallPayloadType::kFull
-                                         : InstallPayloadType::kDelta}};
+  install_plan->payload = {.size = state->delta.size(),
+                           .metadata_size = state->metadata_size,
+                           .type = (full_kernel && full_rootfs)
+                                       ? InstallPayloadType::kFull
+                                       : InstallPayloadType::kDelta};
   install_plan->source_slot = 0;
   install_plan->target_slot = 1;
 
@@ -793,15 +795,15 @@ static void ApplyDeltaFile(bool full_kernel,
       (signature_test == kSignatureGeneratedShellECKey)
           ? GetBuildArtifactsPath(kUnittestPrivateKeyECPath)
           : GetBuildArtifactsPath(kUnittestPrivateKeyPath),
-      &install_plan->payloads[0].metadata_signature));
-  ASSERT_FALSE(install_plan->payloads[0].metadata_signature.empty());
+      &install_plan->payload.metadata_signature));
+  ASSERT_FALSE(install_plan->payload.metadata_signature.empty());
 
   *performer = new DeltaPerformer(&prefs,
                                   &state->fake_boot_control_,
                                   &state->fake_hardware_,
                                   &state->mock_delegate_,
                                   install_plan,
-                                  &install_plan->payloads[0],
+                                  &install_plan->payload,
                                   false /* interactive */,
                                   "");
   string public_key_path = signature_test == kSignatureGeneratedShellECKey
@@ -1135,7 +1137,7 @@ TEST_F(DeltaPerformerIntegrationTest, ValidatePerPartitionTimestampSuccess) {
   AddPartition(&manifest, "product", 100);
 
   RunManifestValidation(
-      manifest, kMaxSupportedMajorPayloadVersion, ErrorCode::kSuccess);
+      manifest, ErrorCode::kSuccess);
 }
 
 TEST_F(DeltaPerformerIntegrationTest, ValidatePerPartitionTimestampFailure) {
@@ -1152,7 +1154,6 @@ TEST_F(DeltaPerformerIntegrationTest, ValidatePerPartitionTimestampFailure) {
   AddPartition(&manifest, "product", 98);
 
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kPayloadTimestampError);
 }
 
@@ -1176,7 +1177,7 @@ TEST_F(DeltaPerformerIntegrationTest,
   }
 
   RunManifestValidation(
-      manifest, kMaxSupportedMajorPayloadVersion, ErrorCode::kSuccess);
+      manifest, ErrorCode::kSuccess);
 }
 
 TEST_F(DeltaPerformerIntegrationTest,
@@ -1189,7 +1190,7 @@ TEST_F(DeltaPerformerIntegrationTest,
   manifest.set_partial_update(true);
   AddPartition(&manifest, "product", 100);
   RunManifestValidation(
-      manifest, kMaxSupportedMajorPayloadVersion, ErrorCode::kSuccess);
+      manifest, ErrorCode::kSuccess);
 }
 
 TEST_F(DeltaPerformerIntegrationTest,
@@ -1202,7 +1203,6 @@ TEST_F(DeltaPerformerIntegrationTest,
   manifest.set_partial_update(true);
   AddPartition(&manifest, "product", 98);
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kPayloadTimestampError);
 }
 
@@ -1221,7 +1221,6 @@ TEST_F(DeltaPerformerIntegrationTest,
     // has_version() == false.
   }
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kDownloadManifestParseError);
 }
 
@@ -1240,7 +1239,6 @@ TEST_F(DeltaPerformerIntegrationTest,
     partition.set_version("something");
   }
   RunManifestValidation(manifest,
-                        kMaxSupportedMajorPayloadVersion,
                         ErrorCode::kDownloadManifestParseError);
 }
 

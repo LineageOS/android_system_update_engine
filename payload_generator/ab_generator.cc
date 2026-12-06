@@ -19,7 +19,7 @@
 #include <algorithm>
 #include <utility>
 
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 
 #include "update_engine/common/hash_calculator.h"
 #include "update_engine/common/utils.h"
@@ -148,7 +148,7 @@ bool ABGenerator::SplitSourceCopy(const AnnotatedOperation& original_aop,
     AnnotatedOperation new_aop;
     new_aop.op = new_op;
     new_aop.name =
-        android::base::StringPrintf("%s:%d", original_aop.name.c_str(), i);
+        android::base::StrCat(original_aop.name, ":", std::to_string(i));
     result_aops->push_back(new_aop);
   }
   if (curr_src_ext_index != original_op.src_extents().size() - 1) {
@@ -185,7 +185,7 @@ bool ABGenerator::SplitAReplaceOp(const PayloadVersion& version,
     AnnotatedOperation new_aop;
     new_aop.op = new_op;
     new_aop.name =
-        android::base::StringPrintf("%s:%d", original_aop.name.c_str(), i);
+        android::base::StrCat(original_aop.name, ":", std::to_string(i));
     TEST_AND_RETURN_FALSE(
         AddDataAndSetType(&new_aop, version, target_part_path, blob_file));
 
@@ -232,8 +232,7 @@ bool ABGenerator::MergeOperations(vector<AnnotatedOperation>* aops,
       // merge), are contiguous, are fragmented to have one destination extent,
       // and their combined block count would be less than chunk size, merge
       // them.
-      last_aop.name = android::base::StringPrintf(
-          "%s,%s", last_aop.name.c_str(), curr_aop.name.c_str());
+      last_aop.name = android::base::StrCat(last_aop.name, ",", curr_aop.name);
 
       if (is_delta_op) {
         ExtendExtents(last_aop.op.mutable_src_extents(),

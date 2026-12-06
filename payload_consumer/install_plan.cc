@@ -22,7 +22,6 @@
 #include <base/format_macros.h>
 #include <base/logging.h>
 #include <base/strings/string_number_conversions.h>
-#include <android-base/stringprintf.h>
 #include <android-base/unique_fd.h>
 #include <sys/stat.h>
 
@@ -68,7 +67,7 @@ string InstallPayloadTypeToString(InstallPayloadType type) {
 
 bool InstallPlan::operator==(const InstallPlan& that) const {
   return ((is_resume == that.is_resume) &&
-          (download_url == that.download_url) && (payloads == that.payloads) &&
+          (download_url == that.download_url) && (payload == that.payload) &&
           (source_slot == that.source_slot) &&
           (target_slot == that.target_slot) && (partitions == that.partitions));
 }
@@ -83,7 +82,7 @@ void InstallPlan::Dump() const {
 
 string InstallPlan::ToString() const {
   string url_str = download_url;
-  if (android::base::StartsWith(ToLower(url_str), "fd://")) {
+  if (ToLower(url_str).starts_with("fd://")) {
     int fd = std::stoi(url_str.substr(strlen("fd://")));
     url_str = utils::GetFilePath(fd);
   }
@@ -125,23 +124,20 @@ string InstallPlan::ToString() const {
         "\n  "));
   }
 
-  for (unsigned int i = 0; i < payloads.size(); ++i) {
-    const auto& payload = payloads[i];
-    result_str.emplace_back(VectorToString(
-        {
-            {"Payload", std::format("{}", i)},
-            {"urls", PayloadUrlsToString(payload.payload_urls)},
-            {"size", std::format("{}", payload.size)},
-            {"metadata_size", std::format("{}", payload.metadata_size)},
-            {"metadata_signature", payload.metadata_signature},
-            {"hash", base::HexEncode(payload.hash.data(), payload.hash.size())},
-            {"type", InstallPayloadTypeToString(payload.type)},
-            {"fingerprint", payload.fp},
-            {"app_id", payload.app_id},
-            {"already_applied", utils::ToString(payload.already_applied)},
-        },
-        "\n  "));
-  }
+  result_str.emplace_back(VectorToString(
+      {
+          {"Payload Information", ""},
+          {"urls", PayloadUrlsToString(payload.payload_urls)},
+          {"size", std::format("{}", payload.size)},
+          {"metadata_size", std::format("{}", payload.metadata_size)},
+          {"metadata_signature", payload.metadata_signature},
+          {"hash", base::HexEncode(payload.hash.data(), payload.hash.size())},
+          {"type", InstallPayloadTypeToString(payload.type)},
+          {"fingerprint", payload.fp},
+          {"app_id", payload.app_id},
+          {"already_applied", utils::ToString(payload.already_applied)},
+      },
+      "\n  "));
 
   return android::base::Join(result_str, "\n");
 }
@@ -263,6 +259,7 @@ bool InstallPlan::ParseManifestToInstallPlan(
     size_t block_size,
     InstallPlan* install_plan,
     ErrorCode* error) {
+  install_plan->partitions.clear();
   // Fill in the InstallPlan::partitions based on the partitions from the
   // payload.
   for (const PartitionUpdate& partition : partitions) {

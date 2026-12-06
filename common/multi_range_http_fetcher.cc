@@ -16,7 +16,7 @@
 
 #include "update_engine/common/multi_range_http_fetcher.h"
 
-#include <android-base/stringprintf.h>
+#include <android-base/strings.h>
 
 #include <algorithm>
 #include <string>
@@ -93,8 +93,8 @@ bool MultiRangeHttpFetcher::ReceivedBytes(HttpFetcher* fetcher,
   size_t next_size = length;
   Range range = ranges_[current_index_];
   if (range.HasLength()) {
-    next_size =
-        std::min(next_size, range.length() - bytes_received_this_range_);
+    next_size = static_cast<size_t>(
+        std::min<uint64_t>(next_size, range.length() - bytes_received_this_range_));
   }
   LOG_IF(WARNING, next_size <= 0) << "Asked to write length <= 0";
   // bytes_received_this_range_ needs to be updated regardless of the delegate_
@@ -183,7 +183,7 @@ void MultiRangeHttpFetcher::Reset() {
 }
 
 std::string MultiRangeHttpFetcher::Range::ToString() const {
-  std::string range_str = android::base::StringPrintf("%jd+", offset());
+  std::string range_str = android::base::StrCat(std::to_string(offset()), "+");
   if (HasLength())
     range_str += std::to_string(length());
   else

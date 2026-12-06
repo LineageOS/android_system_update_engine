@@ -52,7 +52,6 @@
 #include <base/rand_util.h>
 #include <base/strings/string_number_conversions.h>
 #include <base/strings/string_split.h>
-#include <android-base/stringprintf.h>
 #include <android-base/unique_fd.h>
 #include <brillo/data_encoding.h>
 
@@ -94,8 +93,8 @@ const char kBootIdPath[] = "/proc/sys/kernel/random/boot_id";
 // temporary path in |template_path| and returns true.
 bool GetTempName(const string& path, base::FilePath* template_path) {
   if (path[0] == '/' ||
-      base::StartsWith(path, "./", base::CompareCase::SENSITIVE) ||
-      base::StartsWith(path, "../", base::CompareCase::SENSITIVE)) {
+      path.starts_with("./") ||
+      path.starts_with("../")) {
     *template_path = base::FilePath(path);
     return true;
   }
@@ -534,8 +533,7 @@ void HexDumpArray(const uint8_t* const arr, const size_t length) {
 bool SplitPartitionName(const string& partition_name,
                         string* out_disk_name,
                         int* out_partition_num) {
-  if (!base::StartsWith(
-          partition_name, "/dev/", base::CompareCase::SENSITIVE)) {
+  if (!partition_name.starts_with("/dev/")) {
     LOG(ERROR) << "Invalid partition device name: " << partition_name;
     return false;
   }
@@ -571,7 +569,7 @@ string MakePartitionName(const string& disk_name, int partition_num) {
     return string();
   }
 
-  if (!base::StartsWith(disk_name, "/dev/", base::CompareCase::SENSITIVE)) {
+  if (!disk_name.starts_with("/dev/")) {
     LOG(ERROR) << "Invalid disk name: " << disk_name;
     return string();
   }
@@ -968,21 +966,8 @@ ErrorCode GetBaseErrorCode(ErrorCode code) {
   // Ignore the higher order bits in the code by applying the mask as
   // we want the enumerations to be in the small contiguous range
   // with values less than ErrorCode::kUmaReportedMax.
-  ErrorCode base_code = static_cast<ErrorCode>(
+  return static_cast<ErrorCode>(
       static_cast<int>(code) & ~static_cast<int>(ErrorCode::kSpecialFlags));
-
-  // Make additional adjustments required for UMA and error classification.
-  // TODO(jaysri): Move this logic to UeErrorCode.cc when we fix
-  // chromium-os:34369.
-  if (base_code >= ErrorCode::kOmahaRequestHTTPResponseBase) {
-    // Since we want to keep the enums to a small value, aggregate all HTTP
-    // errors into this one bucket for UMA and error classification purposes.
-    LOG(INFO) << "Converting error code " << base_code
-              << " to ErrorCode::kOmahaErrorInHTTPResponse";
-    base_code = ErrorCode::kOmahaErrorInHTTPResponse;
-  }
-
-  return base_code;
 }
 
 string StringVectorToString(const vector<string>& vec_str) {
@@ -1009,31 +994,12 @@ string CalculateP2PFileId(const brillo::Blob& payload_hash,
                           size_t payload_size) {
   string encoded_hash = brillo::data_encoding::Base64Encode(
       brillo::data_encoding::Base64Encode(payload_hash));
-  return android::base::StringPrintf("cros_update_size_%" PRIuS "_hash_%s",
-                                     payload_size,
-                                     encoded_hash.c_str());
+  return android::base::StrCat("cros_update_size_",
+                               std::to_string(payload_size),
+                               "_hash_",
+                               encoded_hash);
 }
 
-bool ConvertToOmahaInstallDate(Time time, int* out_num_days) {
-  time_t unix_time = time.ToTimeT();
-  // Output of: date +"%s" --date="Jan 1, 2007 0:00 PST".
-  const time_t kOmahaEpoch = 1167638400;
-  const int64_t kNumSecondsPerWeek = 7 * 24 * 3600;
-  const int64_t kNumDaysPerWeek = 7;
-
-  time_t omaha_time = unix_time - kOmahaEpoch;
-
-  if (omaha_time < 0)
-    return false;
-
-  // Note, as per the comment in utils.h we are deliberately not
-  // handling DST correctly.
-
-  int64_t num_weeks_since_omaha_epoch = omaha_time / kNumSecondsPerWeek;
-  *out_num_days = num_weeks_since_omaha_epoch * kNumDaysPerWeek;
-
-  return true;
-}
 
 bool GetMinorVersion(const brillo::KeyValueStore& store,
                      uint32_t* minor_version) {

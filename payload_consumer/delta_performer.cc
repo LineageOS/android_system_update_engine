@@ -18,33 +18,24 @@
 
 #include <fcntl.h>
 #include <linux/fs.h>
-
-#include <base/files/file_util.h>
-#include <base/files/file_path.h>
 #include <unistd.h>
-
-#include "update_engine/common/hash_calculator.h"
-#include "update_engine/common/constants.h"
-#ifdef __ANDROID__
-#include "update_engine/common/platform_constants.h"
-#endif
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
-#include <iterator>
 
 #include <android-base/properties.h>
 #include <android-base/strings.h>
+#include <base/files/file_path.h>
 #include <base/files/file_util.h>
 #include <base/format_macros.h>
 #include <base/metrics/histogram_macros.h>
 #include <base/strings/string_number_conversions.h>
-#include <android-base/stringprintf.h>
 #include <base/time/time.h>
 #include <brillo/data_encoding.h>
 #include <bsdiff/bspatch.h>
@@ -57,19 +48,22 @@
 #include "update_engine/common/error_code.h"
 #include "update_engine/common/error_code_utils.h"
 #include "update_engine/common/hardware_interface.h"
-#include "update_engine/common/prefs_interface.h"
+#include "update_engine/common/hash_calculator.h"
+#ifdef __ANDROID__
 #include "update_engine/common/platform_constants.h"
+#endif
+#include "update_engine/common/prefs_interface.h"
 #include "update_engine/common/terminator.h"
 #include "update_engine/common/utils.h"
-#include "update_engine/payload_consumer/partition_update_generator_interface.h"
-#include "update_engine/payload_consumer/partition_writer.h"
-#include "update_engine/update_metadata.pb.h"
 #if USE_FEC
 #include "update_engine/payload_consumer/fec_file_descriptor.h"
 #endif  // USE_FEC
+#include "update_engine/payload_consumer/partition_update_generator_interface.h"
+#include "update_engine/payload_consumer/partition_writer.h"
 #include "update_engine/payload_consumer/payload_constants.h"
 #include "update_engine/payload_consumer/payload_verifier.h"
 #include "update_engine/payload_consumer/zstd_extent_writer.h"
+#include "update_engine/update_metadata.pb.h"
 
 using google::protobuf::RepeatedPtrField;
 using std::min;
@@ -101,9 +95,8 @@ void DeltaPerformer::LogProgress(const char* message_prefix) {
   if (num_total_operations_) {
     total_operations_str = std::to_string(num_total_operations_);
     // Upcasting to 64-bit to avoid overflow, back to size_t for formatting.
-    completed_percentage_str = android::base::StringPrintf(
-        " (%" PRIu64 "%%)",
-        IntRatio(next_operation_num_, num_total_operations_, 100));
+    completed_percentage_str = android::base::StrCat(
+        " (", std::to_string(IntRatio(next_operation_num_, num_total_operations_, 100)), "%)");
   }
 
   // Format download total count and percentage.
@@ -113,8 +106,8 @@ void DeltaPerformer::LogProgress(const char* message_prefix) {
   if (payload_size) {
     payload_size_str = std::to_string(payload_size);
     // Upcasting to 64-bit to avoid overflow, back to size_t for formatting.
-    downloaded_percentage_str = android::base::StringPrintf(
-        " (%" PRIu64 "%%)", IntRatio(total_bytes_received_, payload_size, 100));
+    downloaded_percentage_str = android::base::StrCat(
+        " (", std::to_string(IntRatio(total_bytes_received_, payload_size, 100)), "%)");
   }
 
   LOG(INFO) << (message_prefix ? message_prefix : "") << next_operation_num_
@@ -341,7 +334,6 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
 
     metadata_size_ = payload_metadata_.GetMetadataSize();
     metadata_signature_size_ = payload_metadata_.GetMetadataSignatureSize();
-    major_payload_version_ = payload_metadata_.GetMajorVersion();
 
     // If the metadata size is present in install plan, check for it immediately
     // even before waiting for that many number of bytes to be downloaded in the
@@ -349,7 +341,7 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
     // beyond the expected metadata size.
     if (install_plan_->hash_checks_mandatory) {
       if (payload_->metadata_size != metadata_size_) {
-        LOG(ERROR) << "Mandatory metadata size in Omaha response ("
+        LOG(ERROR) << "Mandatory metadata size in expected payload properties ("
                    << payload_->metadata_size
                    << ") is missing/incorrect, actual = " << metadata_size_;
         *error = ErrorCode::kDownloadInvalidMetadataSize;
@@ -383,13 +375,13 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
   // that we just log once (instead of logging n times) if it takes n
   // DeltaPerformer::Write calls to download the full manifest.
   if (payload_->metadata_size == metadata_size_) {
-    LOG(INFO) << "Manifest size in payload matches expected value from Omaha";
+    LOG(INFO) << "Manifest size in payload matches expected value";
   } else {
     // For mandatory-cases, we'd have already returned a kMetadataParseError
     // above. We'll be here only for non-mandatory cases. Just send a UMA stat.
     LOG(WARNING) << "Ignoring missing/incorrect metadata size ("
                  << payload_->metadata_size
-                 << ") in Omaha response as validation is not mandatory. "
+                 << ") in expected payload properties as validation is not mandatory. "
                  << "Trusting metadata size in payload = " << metadata_size_;
   }
 
@@ -405,7 +397,7 @@ MetadataParseResult DeltaPerformer::ParsePayloadMetadata(
 #ifndef __ANDROID_RECOVERY__
   else {
     // We have the full metadata in |payload|. Verify its integrity
-    // and authenticity based on the information we have in Omaha response.
+    // and authenticity based on the information we have in expected payload properties.
     *error = payload_metadata_.ValidateMetadataSignature(
         payload, payload_->metadata_signature, *payload_verifier);
   }
@@ -701,9 +693,6 @@ bool DeltaPerformer::ParseManifest(const char** c_bytes,
       LOG(INFO) << "New COW size for partition " << partition.partition_name()
                 << " is " << partition.estimate_cow_size();
     }
-  }
-  if (install_plan_->disable_vabc) {
-    manifest_.mutable_dynamic_partition_metadata()->set_vabc_enabled(false);
   }
   if (install_plan_->enable_threading) {
     manifest_.mutable_dynamic_partition_metadata()
@@ -1072,8 +1061,8 @@ bool DeltaPerformer::ExtentsToBsdiffPositionsString(
     uint64_t this_length =
         min(full_length - length,
             static_cast<uint64_t>(extent.num_blocks()) * block_size);
-    ret += android::base::StringPrintf(
-        "%" PRIi64 ":%" PRIu64 ",", start, this_length);
+    ret += android::base::StrCat(
+        std::to_string(start), ":", std::to_string(this_length), ",");
     length += this_length;
   }
   TEST_AND_RETURN_FALSE(length == full_length);
@@ -1473,7 +1462,8 @@ void DeltaPerformer::DiscardBuffer(bool do_advance_offset,
     if (lseek(payload_fd_.get(), 0, SEEK_SET) != 0) {
       PLOG(ERROR) << "Failed to seek to the beginning of payload file";
     } else {
-      payload_hash_calculator_.UpdateFile(payload_fd_.get(), payload_file_size_);
+      payload_hash_calculator_.UpdateFile(payload_fd_.get(),
+                                          payload_file_size_);
       lseek(payload_fd_.get(), 0, SEEK_SET);
       signed_hash_calculator_.UpdateFile(payload_fd_.get(),
                                          signed_hash_buffer_size);

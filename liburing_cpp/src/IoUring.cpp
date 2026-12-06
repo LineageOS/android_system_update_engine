@@ -179,9 +179,6 @@ class IoUring final : public IoUringInterface {
 };
 
 const char* Errno::ErrMsg() {
-  if (error_code == 0) {
-    return nullptr;
-  }
   return strerror(error_code);
 }
 

@@ -253,6 +253,17 @@ class DynamicPartitionControlAndroid : public DynamicPartitionControlInterface {
                                uint32_t target_slot,
                                const DeltaArchiveManifest& manifest);
 
+  // validate new additional block devices for super partition in OTA
+  bool ValidateBlockDevice(const std::string& block_name, uint64_t block_size);
+
+  // An OTA might add additional block devices as backing storage for super
+  // partition. we need to update super partition metadata with new block device
+  // list.
+  bool UpdateSuperBlockDeviceMetadata(
+      uint32_t source_slot,
+      const DeltaArchiveManifest& manifest,
+      std::unique_ptr<android::fs_mgr::MetadataBuilder>& builder);
+
   // Helper for PreparePartitionsForUpdate. Used for snapshotted partitions
   // for Virtual A/B update.
   bool PrepareSnapshotPartitionsForUpdate(uint32_t source_slot,

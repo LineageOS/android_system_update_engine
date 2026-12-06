@@ -57,8 +57,8 @@ class MetricsReporterInterface {
   //  |kMetricDailyOSAgeDays|
   virtual void ReportDailyMetrics(base::TimeDelta os_age) = 0;
 
-  // Helper function to report metrics after completing an update check
-  // with the ChromeOS update server ("Omaha"). The following metrics
+  // Helper function to report metrics after completing an update check.
+  // The following metrics
   // are reported:
   //
   //  |kMetricCheckResult|

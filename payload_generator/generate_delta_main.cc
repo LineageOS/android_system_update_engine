@@ -28,6 +28,7 @@
 #include <base/strings/string_split.h>
 #include <brillo/key_value_store.h>
 #include <brillo/message_loops/base_message_loop.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #include <xz.h>
 #include <gflags/gflags.h>
@@ -42,9 +43,11 @@
 #include "update_engine/payload_consumer/filesystem_verifier_action.h"
 #include "update_engine/payload_consumer/payload_constants.h"
 #include "update_engine/payload_generator/delta_diff_generator.h"
+#include "update_engine/payload_generator/delta_diff_utils.h"
 #include "update_engine/payload_generator/payload_generation_config.h"
 #include "update_engine/payload_generator/payload_properties.h"
 #include "update_engine/payload_generator/payload_signer.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 #include "update_engine/payload_generator/xz.h"
 #include "update_engine/update_metadata.pb.h"
 
@@ -194,7 +197,7 @@ bool ApplyPayload(const string& payload_file,
   // TODO(senj): This hash is only correct for unsigned payload, need to support
   // signed payload using PayloadSigner.
   HashCalculator::RawHashOfFile(payload_file, payload.size, &payload.hash);
-  install_plan.payloads = {payload};
+  install_plan.payload = payload;
   install_plan.download_url =
       "file://" +
       base::MakeAbsoluteFilePath(base::FilePath(payload_file)).value();
@@ -426,10 +429,6 @@ DEFINE_bool(is_partial_update,
             false,
             "The payload only targets a subset of partitions on the device,"
             "e.g. generic kernel image update.");
-DEFINE_bool(
-    disable_vabc,
-    false,
-    "Whether to disable Virtual AB Compression when installing the OTA");
 DEFINE_bool(enable_vabc_xor,
             false,
             "Whether to use Virtual AB Compression XOR feature");
@@ -529,6 +528,12 @@ int Main(int argc, char** argv) {
 
   // Initialize the Xz compressor.
   XzCompressInit();
+
+  size_t max_threads = diff_utils::GetMaxThreads();
+  if (FLAGS_max_threads > 0) {
+    max_threads = FLAGS_max_threads;
+  }
+  PriorityThreadPool::GetInstance().Init(max_threads);
 
   if (!FLAGS_out_maximum_signature_size_file.empty()) {
     LOG_IF(FATAL, FLAGS_private_key.empty())
@@ -720,12 +725,6 @@ int Main(int argc, char** argv) {
     CHECK(store.Load(base::FilePath(FLAGS_dynamic_partition_info_file)));
     CHECK(payload_config.target.LoadDynamicPartitionMetadata(store));
     CHECK(payload_config.target.ValidateDynamicPartitionMetadata());
-    if (FLAGS_disable_vabc) {
-      LOG(INFO) << "Disabling VABC";
-      payload_config.target.dynamic_partition_metadata->set_vabc_enabled(false);
-      payload_config.target.dynamic_partition_metadata
-          ->set_vabc_compression_param("");
-    }
   }
 
   CHECK(!FLAGS_out_file.empty());
@@ -828,5 +827,10 @@ int Main(int argc, char** argv) {
 }  // namespace chromeos_update_engine
 
 int main(int argc, char** argv) {
-  return chromeos_update_engine::Main(argc, argv);
+  int result = chromeos_update_engine::Main(argc, argv);
+  struct rusage usage{};
+  if (getrusage(RUSAGE_SELF, &usage) == 0) {
+    LOG(INFO) << "Peak memory usage: " << usage.ru_maxrss / 1024.0f << " MiB";
+  }
+  return result;
 }

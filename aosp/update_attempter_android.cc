@@ -22,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <ostream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -299,7 +300,7 @@ bool UpdateAttempterAndroid::ApplyPayload(
   }
   // The |payload.type| is not used anymore since minor_version 3.
   payload.type = InstallPayloadType::kUnknown;
-  install_plan_.payloads.push_back(payload);
+  install_plan_.payload = payload;
 
   install_plan_.hash_checks_mandatory = hardware_->IsOfficialBuild();
   install_plan_.is_resume = !payload_id.empty() &&
@@ -322,11 +323,6 @@ bool UpdateAttempterAndroid::ApplyPayload(
 
   install_plan_.spl_downgrade =
       GetHeaderAsBool(headers[kPayloadPropertySplDowngrade], false);
-
-  if (!IsProductionBuild()) {
-    install_plan_.disable_vabc =
-        GetHeaderAsBool(headers[kPayloadDisableVABC], false);
-  }
 
   install_plan_.switch_slot_on_reboot =
       GetHeaderAsBool(headers[kPayloadPropertySwitchSlotOnReboot], true);
@@ -884,7 +880,7 @@ void UpdateAttempterAndroid::ProgressUpdate(double progress) {
     if (action->Type() == PostinstallRunnerAction::StaticType() &&
         IsOptionalPostinstall(static_cast<PostinstallRunnerAction*>(action))) {
       LOG(INFO) << "Async postinstall progress "
-                << ((int)(progress * 1000)) / 10.0f;
+                << (static_cast<int>(progress * 1000)) / 10.0f;
     } else {
       SetStatusAndNotify(status_);
     }
@@ -980,8 +976,7 @@ void UpdateAttempterAndroid::SetStatusAndNotify(UpdateStatus status) {
   }
 
   status_ = status;
-  size_t payload_size =
-      install_plan_.payloads.empty() ? 0 : install_plan_.payloads[0].size;
+  size_t payload_size = install_plan_.payload.size;
   UpdateEngineStatus status_to_send = {.status = status_,
                                        .progress = download_progress_,
                                        .new_size_bytes = payload_size};
@@ -1073,11 +1068,9 @@ void UpdateAttempterAndroid::CollectAndReportUpdateMetricsOnUpdateFinished(
       metrics_utils::GetPersistedValue(kPrefsPayloadAttemptNumber, prefs_);
   PayloadType payload_type = kPayloadTypeFull;
   int64_t payload_size = 0;
-  for (const auto& p : install_plan_.payloads) {
-    if (p.type == InstallPayloadType::kDelta)
-      payload_type = kPayloadTypeDelta;
-    payload_size += p.size;
-  }
+  if (install_plan_.payload.type == InstallPayloadType::kDelta)
+    payload_type = kPayloadTypeDelta;
+  payload_size = install_plan_.payload.size;
   // In some cases, e.g. after calling |setShouldSwitchSlotOnReboot()|,  this
   // function will be triggered, but payload_size in this case might be 0, if so
   // skip reporting any metrics.
@@ -1091,8 +1084,18 @@ void UpdateAttempterAndroid::CollectAndReportUpdateMetricsOnUpdateFinished(
       metrics_utils::GetPersistedValue(kPrefsUpdateBootTimestampStart, prefs_));
   Time monotonic_time_start = Time::FromInternalValue(
       metrics_utils::GetPersistedValue(kPrefsUpdateTimestampStart, prefs_));
-  TimeDelta duration = clock_->GetBootTime() - boot_time_start;
-  TimeDelta duration_uptime = clock_->GetMonotonicTime() - monotonic_time_start;
+
+  // If start timestamps are lost they default to a null Time (0),
+  // we send -1 minute as a sentinel value
+  TimeDelta duration = base::TimeDelta::FromMinutes(-1);
+  if (!boot_time_start.is_null()) {
+    duration = clock_->GetBootTime() - boot_time_start;
+  }
+
+  TimeDelta duration_uptime = base::TimeDelta::FromMinutes(-1);
+  if (!monotonic_time_start.is_null()) {
+    duration_uptime = clock_->GetMonotonicTime() - monotonic_time_start;
+  }
 
   metrics_reporter_->ReportUpdateAttemptMetrics(
       static_cast<int>(attempt_number),
@@ -1153,7 +1156,11 @@ bool UpdateAttempterAndroid::OTARebootSucceeded() const {
   const auto current_slot = boot_control_->GetCurrentSlot();
   const string current_version = GetCurrentBuildVersion();
   int64_t previous_slot = -1;
-  TEST_AND_RETURN_FALSE(prefs_->GetInt64(kPrefsPreviousSlot, &previous_slot));
+  if (!prefs_->GetInt64(kPrefsPreviousSlot, &previous_slot)) {
+    LOG(INFO) << "No previous slot info, either OTA is never installed, or "
+                 "data is wiped.";
+    return false;
+  }
   string previous_version;
   TEST_AND_RETURN_FALSE(
       prefs_->GetString(kPrefsPreviousVersion, &previous_version));
@@ -1346,7 +1353,7 @@ uint64_t UpdateAttempterAndroid::AllocateSpaceForPayload(
   uint64_t apex_size_required = 0;
   if (apex_handler_android_ != nullptr) {
     auto result = apex_handler_android_->CalculateSize(apex_infos);
-    if (!result.ok()) {
+    if (!result.has_value()) {
       LogAndSetGenericError(
           error,
           __LINE__,
@@ -1794,15 +1801,6 @@ void UpdateAttempterAndroid::RemoveCleanupPreviousUpdateCallback(
                      [&](const auto& e) { return e.get() == callback; });
   cleanup_previous_update_callbacks_.erase(
       end_it, cleanup_previous_update_callbacks_.end());
-}
-
-bool UpdateAttempterAndroid::IsProductionBuild() {
-  if (android::base::GetProperty("ro.build.type", "") != "userdebug" ||
-      android::base::GetProperty("ro.build.tags", "") == "release-keys" ||
-      android::base::GetProperty("ro.boot.verifiedbootstate", "") == "green") {
-    return true;
-  }
-  return false;
 }
 
 }  // namespace chromeos_update_engine

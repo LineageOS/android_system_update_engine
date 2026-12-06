@@ -119,7 +119,7 @@ int UpdateEngineClientAndroid::Run() {
   ndk::ScopedAStatus status;
   const char* payload_path;
   std::string file_prefix = "file://";
-  if (android::base::StartsWith(FLAGS_payload, file_prefix)) {
+  if (FLAGS_payload.starts_with(file_prefix)) {
     payload_path = FLAGS_payload.data() + file_prefix.length();
   } else {
     payload_path = FLAGS_payload.data();

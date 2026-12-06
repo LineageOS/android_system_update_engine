@@ -17,6 +17,7 @@
 #include "update_engine/payload_generator/deflate_utils.h"
 
 #include <algorithm>
+#include <atomic>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@
 #include "update_engine/payload_generator/delta_diff_generator.h"
 #include "update_engine/payload_generator/extent_ranges.h"
 #include "update_engine/payload_generator/extent_utils.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 #include "update_engine/update_metadata.pb.h"
 
 using puffin::BitExtent;
@@ -73,7 +75,7 @@ bool IsFileExtensions(
   return any_of(extensions.begin(),
                 extensions.end(),
                 [name = ToStringPiece(name)](const auto& ext) {
-                  return android::base::EndsWith(ToLower(name), ToLower(ext));
+                  return ToLower(name).ends_with(ToLower(ext));
                 });
 }
 
@@ -252,60 +254,79 @@ bool DeflatePreprocessFileData(const std::string_view filename,
       return false;
     }
   }
+  LOG(INFO) << "Total deflates found in file " << filename << deflates->size()
+            << " Total size of deflates found in zip archive: "
+            << std::accumulate(deflates->begin(),
+                               deflates->end(),
+                               0ULL,
+                               [](uint64_t sum, const BitExtent& deflate) {
+                                 return sum + deflate.length;
+                               }) /
+                   8 / 1024.0f
+            << " KB";
   return true;
 }
 
 bool PreprocessPartitionFiles(const PartitionConfig& part,
                               vector<FilesystemInterface::File>* result_files,
                               bool extract_deflates) {
-  // Get the file system files.
-  vector<FilesystemInterface::File> tmp_files;
-  part.fs_interface->GetFiles(&tmp_files);
-  result_files->reserve(tmp_files.size());
+  result_files->clear();
+  part.fs_interface->GetFiles(result_files);
 
-  for (auto& file : tmp_files) {
-    auto is_regular_file = IsRegularFile(file);
+  if (!extract_deflates) {
+    return true;
+  }
 
-    if (is_regular_file && extract_deflates && !file.is_compressed) {
-      // Search for deflates if the file is in zip or gzip format.
-      // .zvoice files may eventually move out of rootfs. If that happens,
-      // remove ".zvoice" (crbug.com/782918).
-      bool is_zip = IsFileExtensions(
-          file.name, {".apk", ".zip", ".jar", ".zvoice", ".apex", "capex"});
-      bool is_gzip = IsFileExtensions(file.name, {".gz", ".gzip", ".tgz"});
-      if (is_zip || is_gzip) {
-        brillo::Blob data;
-        TEST_AND_RETURN_FALSE(utils::ReadExtents(
-            part.path,
-            file.extents,
-            &data,
-            kBlockSize * utils::BlocksInExtents(file.extents),
-            kBlockSize));
-        // |data| read from disk always has size multiple of kBlockSize. So it
-        // might contain trailing garbage data and confuse the gzip/zip
-        // processors. Trim them.
-        if (file.file_stat.st_size > 0 &&
-            static_cast<size_t>(file.file_stat.st_size) < data.size()) {
-          data.resize(file.file_stat.st_size);
-        }
-        vector<puffin::BitExtent> deflates;
-        if (!DeflatePreprocessFileData(file.name, data, &deflates)) {
-          LOG(ERROR) << "Failed to preprocess deflate data in partition "
-                     << part.name;
-          return false;
-        }
-        // Shift the deflate's extent to the offset starting from the beginning
-        // of the current partition; and the delta processor will align the
-        // extents in a continuous buffer later.
-        TEST_AND_RETURN_FALSE(
-            ShiftBitExtentsOverExtents(file.extents, &deflates));
-        file.deflates = std::move(deflates);
-      }
+  PriorityThreadPool& thread_pool = PriorityThreadPool::GetInstance();
+  std::vector<PriorityThreadPool::TaskId> tasks;
+  std::atomic<bool> success{true};
+
+  for (auto& file : *result_files) {
+    if (!IsRegularFile(file) || file.is_compressed) {
+      continue;
+    }
+    bool is_zip = IsFileExtensions(
+        file.name, {".apk", ".zip", ".jar", ".zvoice", ".apex", "capex"});
+    bool is_gzip = IsFileExtensions(file.name, {".gz", ".gzip", ".tgz"});
+    if (!is_zip && !is_gzip) {
+      continue;
     }
 
-    result_files->push_back(file);
+    auto blocks = utils::BlocksInExtents(file.extents);
+    tasks.push_back(thread_pool.AddWork(
+        [&part, &file, &success]() {
+          brillo::Blob data;
+          if (!utils::ReadExtents(
+                  part.path,
+                  file.extents,
+                  &data,
+                  kBlockSize * utils::BlocksInExtents(file.extents),
+                  kBlockSize)) {
+            success = false;
+            return;
+          }
+          if (file.file_stat.st_size > 0 &&
+              static_cast<size_t>(file.file_stat.st_size) < data.size()) {
+            data.resize(file.file_stat.st_size);
+          }
+          vector<puffin::BitExtent> deflates;
+          if (!DeflatePreprocessFileData(file.name, data, &deflates)) {
+            LOG(ERROR) << "Failed to preprocess deflate data in partition "
+                       << part.name;
+            success = false;
+            return;
+          }
+          if (!ShiftBitExtentsOverExtents(file.extents, &deflates)) {
+            success = false;
+            return;
+          }
+          file.deflates = std::move(deflates);
+        },
+        blocks));
   }
-  return true;
+
+  thread_pool.WaitAll(tasks);
+  return success;
 }
 
 }  // namespace deflate_utils

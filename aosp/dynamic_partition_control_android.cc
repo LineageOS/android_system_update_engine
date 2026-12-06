@@ -32,7 +32,6 @@
 #include <android-base/strings.h>
 #include <base/files/file_util.h>
 #include <base/logging.h>
-#include <android-base/stringprintf.h>
 #include <bootloader_message/bootloader_message.h>
 #include <fs_mgr.h>
 #include <fs_mgr_dm_linear.h>
@@ -43,6 +42,10 @@
 #include <libsnapshot/cow_writer.h>
 #include <libsnapshot/snapshot.h>
 #include <libsnapshot/snapshot_stub.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <linux/fs.h>
+#include <android-base/unique_fd.h>
 
 #include "update_engine/aosp/cleanup_previous_update_action.h"
 #include "update_engine/aosp/dynamic_partition_utils.h"
@@ -57,7 +60,7 @@
 using android::base::GetBoolProperty;
 using android::base::GetProperty;
 using android::base::Join;
-using android::base::StringPrintf;
+using android::base::StrCat;
 using android::dm::DeviceMapper;
 using android::dm::DmDeviceState;
 using android::fs_mgr::CreateLogicalPartition;
@@ -213,28 +216,22 @@ bool DynamicPartitionControlAndroid::MapPartitionInternal(
       .partition_name = target_partition_name,
       .force_writable = force_writable,
       .device_name = device_name};
-  bool success = false;
   if (GetVirtualAbFeatureFlag().IsEnabled() && target_supports_snapshot_ &&
       slot != source_slot_ && force_writable && ExpectMetadataMounted() &&
       !recovery_fallback_to_direct_update_) {
-    // Only target partitions are mapped with force_writable. On Virtual
-    // A/B devices, target partitions may overlap with source partitions, so
-    // they must be mapped with snapshot.
-    // One exception is when /metadata is not mounted. Fallback to
-    // CreateLogicalPartition as snapshots are not created in the first place.
-    params.timeout_ms = kMapSnapshotTimeout;
-    success = GetSnapshotManager()->MapUpdateSnapshot(params, path);
-  } else {
-    params.timeout_ms = kMapTimeout;
-    success = CreateLogicalPartition(params, path);
+    LOG(ERROR) << "Cannot map snapshotted partition writable directly with "
+                  "userspace snapshots.";
+    return false;
   }
+  params.timeout_ms = kMapTimeout;
+  bool success = CreateLogicalPartition(params, path);
 
   if (!success) {
     LOG(ERROR) << "Cannot map " << target_partition_name << " in "
                << super_device << " on device mapper.";
     return false;
   }
-  LOG(INFO) << "Succesfully mapped " << target_partition_name
+  LOG(INFO) << "Successfully mapped " << target_partition_name
             << " to device mapper (force_writable = " << force_writable
             << "); device path at " << *path;
   mapped_devices_.insert(params.device_name);
@@ -969,13 +966,12 @@ bool DynamicPartitionControlAndroid::CheckSuperPartitionAllocatableSpace(
 
   uint64_t full_space = builder->AllocatableSpace();
   uint64_t half_space = full_space / 2;
-  constexpr const char* fmt =
-      "The maximum size of all groups for the target slot (%" PRIu64
-      ") has exceeded %sallocatable space for dynamic partitions %" PRIu64 ".";
   switch (GetSpaceLimit(use_snapshot)) {
     case SpaceLimit::ERROR_IF_EXCEEDED_HALF_OF_SUPER: {
       if (sum_groups > half_space) {
-        LOG(ERROR) << StringPrintf(fmt, sum_groups, "HALF OF ", half_space);
+        LOG(ERROR) << "The maximum size of all groups for the target slot (" << sum_groups
+                   << ") has exceeded HALF OF allocatable space for dynamic partitions "
+                   << half_space << ".";
         return false;
       }
       // If test passes, it implies that the following two conditions also pass.
@@ -983,8 +979,9 @@ bool DynamicPartitionControlAndroid::CheckSuperPartitionAllocatableSpace(
     }
     case SpaceLimit::WARN_IF_EXCEEDED_HALF_OF_SUPER: {
       if (sum_groups > half_space) {
-        LOG(WARNING) << StringPrintf(fmt, sum_groups, "HALF OF ", half_space)
-                     << " This is allowed for downgrade or secondary OTA on "
+        LOG(WARNING) << "The maximum size of all groups for the target slot (" << sum_groups
+                     << ") has exceeded HALF OF allocatable space for dynamic partitions "
+                     << half_space << ". This is allowed for downgrade or secondary OTA on "
                         "retrofit VAB device.";
       }
       // still check sum(groups) < super
@@ -992,8 +989,9 @@ bool DynamicPartitionControlAndroid::CheckSuperPartitionAllocatableSpace(
     }
     case SpaceLimit::ERROR_IF_EXCEEDED_SUPER: {
       if (sum_groups > full_space) {
-        LOG(ERROR) << android::base::StringPrintf(
-            fmt, sum_groups, "", full_space);
+        LOG(ERROR) << "The maximum size of all groups for the target slot (" << sum_groups
+                   << ") has exceeded allocatable space for dynamic partitions " << full_space
+                   << ".";
         return false;
       }
       break;
@@ -1017,6 +1015,67 @@ DynamicPartitionControlAndroid::GetSnapshotManager() {
   return snapshot_.get();
 }
 
+// Check that the block device exists on disk and is large enough for the
+// OTA-declared size.
+bool DynamicPartitionControlAndroid::ValidateBlockDevice(
+    const std::string& block_name, uint64_t manifest_block_size) {
+  std::string block_device_path = "/dev/block/by-name/" + block_name;
+  uint64_t block_partition_size = 0;
+  if (manifest_block_size == 0) {
+    LOG(ERROR) << "Block device " << block_name
+               << " in payload manifest has a size of 0.";
+    return false;
+  }
+  if (!DeviceExists(block_device_path)) {
+    LOG(ERROR) << block_device_path << " does not exist";
+    return false;
+  }
+  android::base::unique_fd fd(
+      open(block_device_path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (fd < 0) {
+    LOG(ERROR) << "Cannot open " << block_device_path;
+    return false;
+  }
+  if (ioctl(fd, BLKGETSIZE64, &block_partition_size) != 0) {
+    LOG(ERROR) << "ioctl failed to get size for " << block_name;
+    return false;
+  }
+  if (block_partition_size != manifest_block_size) {
+    LOG(ERROR) << block_name << " partition size: " << block_partition_size
+               << " does not match manifest block size: "
+               << manifest_block_size;
+    return false;
+  }
+  return true;
+}
+
+// An OTA might add additional block devices as backing storage for super
+// partition. we need to update super partition metadata with new block device
+// list.
+bool DynamicPartitionControlAndroid::UpdateSuperBlockDeviceMetadata(
+    uint32_t source_slot,
+    const DeltaArchiveManifest& manifest,
+    std::unique_ptr<MetadataBuilder>& builder) {
+  // An OTA might add additional block devices as backing storage for super
+  // partition. we need to update super partition metadata with new block device
+  // list.
+  const auto& manifest_block_devices =
+      manifest.dynamic_partition_metadata().block_devices();
+
+  for (const auto& dev : manifest_block_devices) {
+    TEST_AND_RETURN_FALSE(ValidateBlockDevice(dev.name(), dev.size()));
+    if (!builder->HasBlockDevice(dev.name())) {
+      if (!builder->AddBlockDevice(dev.name(), dev.size())) {
+        LOG(ERROR) << "Failed to add block device " << dev.name()
+                   << " to builder";
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
     uint32_t source_slot,
     uint32_t target_slot,
@@ -1035,6 +1094,9 @@ bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
                << BootControlInterface::SlotName(source_slot);
     return false;
   }
+
+  TEST_AND_RETURN_FALSE(
+      UpdateSuperBlockDeviceMetadata(source_slot, manifest, builder));
 
   TEST_AND_RETURN_FALSE(
       CheckSuperPartitionAllocatableSpace(builder.get(), manifest, true));
@@ -1264,6 +1326,11 @@ bool DynamicPartitionControlAndroid::IsSuperBlockDevice(
   std::string source_device =
       device_dir.Append(GetSuperPartitionName(current_slot)).value();
   auto source_metadata = LoadMetadataBuilder(source_device, current_slot);
+  if (source_metadata == nullptr) {
+    LOG(ERROR) << "No metadata at current slot "
+               << BootControlInterface::SlotName(current_slot);
+    return false;
+  }
   return source_metadata->HasBlockDevice(partition_name_suffix);
 }
 

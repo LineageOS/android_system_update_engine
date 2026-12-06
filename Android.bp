@@ -156,6 +156,7 @@ cc_defaults {
     proto: {
         canonical_path_from_root: false,
         export_proto_headers: true,
+        additional_deps: ["update_metadata.proto"],
     },
 }
 
@@ -195,7 +196,6 @@ cc_defaults {
         "libpuffpatch",
         "libverity_tree",
         "libsnapshot_cow",
-        "libbrotli",
         "libz",
         "libpayload_extent_ranges",
         "libpayload_extent_utils",
@@ -384,6 +384,17 @@ cc_defaults {
                 "libstatslog_ue",
             ],
         },
+        ota_recovery_ramdisk: {
+            static_libs: [
+                "libfs_mgr",
+                "libsnapshot_nobinder",
+            ],
+            exclude_static_libs: [
+                "libfs_mgr_binder",
+                "libsnapshot_static",
+                "libstatslog_ue",
+            ],
+        },
     },
 }
 
@@ -552,7 +563,7 @@ cc_defaults {
 
     srcs: [
         ":libupdate_engine_aidl",
-        "common/system_state.cc",
+
         "aosp/apex_handler_android.cc",
         "aosp/binder_service_android.cc",
         "aosp/binder_service_stable_android.cc",
@@ -704,16 +715,17 @@ cc_binary {
 // A binary executable equivalent to update_engine daemon that installs an update
 // from a local file directly instead of running in the background. Used in
 // recovery image.
-cc_binary {
-    name: "update_engine_sideload",
+// update_engine_sideload_defaults (type: cc_defaults)
+// ========================================================
+// Common defaults for update_engine_sideload targets to avoid code duplication.
+cc_defaults {
+    name: "update_engine_sideload_defaults",
     defaults: [
         "ue_defaults",
         "update_metadata-protos_exports",
         "libupdate_engine_boot_control_exports",
         "libpayload_consumer_exports",
     ],
-    recovery: true,
-
     cflags: [
         "-D_UE_SIDELOAD",
         "-DUE_DISABLE_STATS",
@@ -727,7 +739,6 @@ cc_binary {
         "aosp/update_attempter_android.cc",
         "common/metrics_reporter_stub.cc",
         "common/network_selector_stub.cc",
-        "common/system_state.cc",
         "download_action.cc",
         "metrics_utils.cc",
         "update_boot_flags_action.cc",
@@ -767,11 +778,39 @@ cc_binary {
                 "libchrome",
             ],
         },
+        ota_recovery_ramdisk: {
+            exclude_shared_libs: [
+                "libbrillo-stream",
+                "libbrillo",
+                "libchrome",
+            ],
+        },
     },
+}
 
+// update_engine_sideload (type: executable)
+// ========================================================
+// A binary executable equivalent to update_engine daemon that installs an update
+// from a local file directly instead of running in the background. Used in
+// recovery image.
+cc_binary {
+    name: "update_engine_sideload",
+    defaults: ["update_engine_sideload_defaults"],
+    recovery: true,
     required: [
         "otacerts.recovery",
     ],
+}
+
+// update_engine_sideload_ota_recovery (type: executable)
+// ========================================================
+// Custom target for update_engine_sideload packaged into the ota_recovery partition.
+cc_binary {
+    name: "update_engine_sideload_ota_recovery",
+    defaults: ["update_engine_sideload_defaults"],
+    stem: "update_engine_sideload",
+    ota_recovery_ramdisk: true,
+    // TODO: Add "otacerts.ota_recovery" dependency once it is defined in vendor/google/desktop/ota_recovery.
 }
 
 // update_engine_client (type: executable)
@@ -951,7 +990,7 @@ cc_library_static {
     host_supported: true,
 
     srcs: [
-        "common/system_state.cc",
+
         "download_action.cc",
         "payload_generator/ab_generator.cc",
         "payload_generator/annotated_operation.cc",
@@ -1050,6 +1089,7 @@ cc_test {
 // ========================================================
 genrule {
     name: "ue_unittest_keys",
+    tools: ["openssl"],
     cmd: "openssl rsa -in $(location unittest_key.pem) -pubout -out $(location unittest_key.pub.pem) &&" +
         "openssl rsa -in $(location unittest_key2.pem) -pubout -out $(location unittest_key2.pub.pem) &&" +
         "openssl rsa -in $(location unittest_key_RSA4096.pem) -pubout -out $(location unittest_key_RSA4096.pub.pem) &&" +
@@ -1074,6 +1114,7 @@ genrule {
 // the unittests.
 genrule {
     name: "ue_unittest_disk_imgs",
+    tools: ["bzip2"],
     cmd: "tar -jxf $(in) -C $(genDir)/gen disk_ext2_1k.img disk_ext2_4k.img disk_ext2_4k_empty.img disk_ext2_unittest.img",
     srcs: ["sample_images/sample_images.tar.bz2"],
     out: [
@@ -1389,27 +1430,6 @@ cc_test {
     ],
 }
 
-// Brillo update payload generation script
-// ========================================================
-sh_binary {
-    name: "brillo_update_payload",
-    device_supported: false,
-    host_supported: true,
-
-    src: "scripts/brillo_update_payload",
-    required: [
-        "delta_generator",
-        "shflags",
-        "simg2img",
-    ],
-
-    target: {
-        darwin: {
-            enabled: false,
-        },
-    },
-}
-
 // update_engine header library
 cc_library_headers {
     name: "libupdate_engine_headers",
@@ -1536,7 +1556,6 @@ cc_fuzz {
         "aosp/metrics_reporter_android.cc",
     ],
     fuzz_config: {
-        triage_assignee: "waghpawan@google.com",
         cc: [
             "elsk@google.com",
             "zhangkelvin@google.com",

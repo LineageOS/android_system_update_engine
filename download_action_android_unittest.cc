@@ -72,7 +72,7 @@ TEST_F(DownloadActionTest, CacheManifestInvalid) {
   MockHttpFetcher* http_fetcher = new MockHttpFetcher(data.data(), data.size());
   http_fetcher->set_delay(false);
   InstallPlan install_plan;
-  auto& payload = install_plan.payloads.emplace_back();
+  auto& payload = install_plan.payload;
   install_plan.download_url = "http://fake_url.invalid";
   payload.size = data.size();
   payload.payload_urls.emplace_back("http://fake_url.invalid");
@@ -140,7 +140,7 @@ TEST_F(DownloadActionTest, CacheManifestValid) {
   MockHttpFetcher* http_fetcher = new MockHttpFetcher(data.data(), data.size());
   http_fetcher->set_delay(false);
   InstallPlan install_plan;
-  auto& payload = install_plan.payloads.emplace_back();
+  auto& payload = install_plan.payload;
   install_plan.download_url = "http://fake_url.invalid";
   payload.size = data.size();
   payload.payload_urls.emplace_back("http://fake_url.invalid");

@@ -479,6 +479,28 @@ TEST_P(DynamicPartitionControlAndroidTestP, GetMountableDevicePathVABC) {
 }
 
 TEST_P(DynamicPartitionControlAndroidTestP,
+       GetPartitionDeviceSourceMetadataNotFound) {
+  // The partition "system" exists as a static partition.
+  EXPECT_CALL(dynamicControl(), DeviceExists(GetDevice(S("system"))))
+      .WillRepeatedly(Return(true));
+
+  // We want LoadMetadataBuilder to return a valid builder first (for
+  // GetDynamicPartitionDevice) and then nullptr (for IsSuperBlockDevice).
+  EXPECT_CALL(dynamicControl(), LoadMetadataBuilder(GetSuperDevice(), source()))
+      .WillOnce(Invoke([](auto, auto) {
+        return NewFakeMetadata({});  // Empty metadata
+      }))
+      .WillOnce(Invoke([](auto, auto) { return nullptr; }));
+
+  std::string device;
+  // slot = source(), current_slot = source(). This ensures we enter the
+  // dynamic partition block even if is_target_dynamic_ is false.
+  ASSERT_TRUE(dynamicControl().GetPartitionDevice(
+      "system", source(), source(), &device));
+  ASSERT_EQ(GetDevice(S("system")), device);
+}
+
+TEST_P(DynamicPartitionControlAndroidTestP,
        GetPartitionDeviceWhenResumingUpdate) {
   // Static partition bar_{a,b} exists.
   EXPECT_CALL(dynamicControl(),

@@ -16,6 +16,12 @@
 
 #include "update_engine/payload_generator/payload_generation_config.h"
 
+#include <fcntl.h>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include <android-base/parseint.h>
 #include <base/logging.h>
 #include <base/strings/string_number_conversions.h>
@@ -28,6 +34,7 @@
 #include "update_engine/common/utils.h"
 #include "update_engine/payload_consumer/verity_writer_android.h"
 #include "update_engine/payload_generator/extent_ranges.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 
 namespace chromeos_update_engine {
 
@@ -127,10 +134,11 @@ bool VerifyVerityConfig(const PartitionConfig& part) {
   }
   return true;
 }
+
 }  // namespace
 
 bool ImageConfig::LoadVerityConfig() {
-  for (PartitionConfig& part : partitions) {
+  auto LoadVerityConfigForPartition = [](PartitionConfig& part) {
     // Parse AVB devices.
     if (part.size > sizeof(AvbFooter)) {
       uint64_t footer_offset = part.size - sizeof(AvbFooter);
@@ -222,6 +230,25 @@ bool ImageConfig::LoadVerityConfig() {
     if (!part.verity.IsEmpty()) {
       TEST_AND_RETURN_FALSE(VerifyVerityConfig(part));
     }
+    return true;
+  };
+  std::vector<PriorityThreadPool::TaskId> tasks;
+  std::vector<int> successes(partitions.size(), 0);
+  for (size_t i = 0; i < partitions.size(); i++) {
+    auto& part = partitions[i];
+    tasks.push_back(PriorityThreadPool::GetInstance().AddWork(
+        [&part, &LoadVerityConfigForPartition, &success(successes[i])]() {
+          success = LoadVerityConfigForPartition(part);
+          if (!success) {
+            LOG(ERROR) << "Failed to load verity config for partition "
+                       << part.name;
+          }
+        },
+        part.size / (1024 * 1024)));
+  }
+  PriorityThreadPool::GetInstance().WaitAll(tasks);
+  for (int success : successes) {
+    TEST_AND_RETURN_FALSE(success);
   }
   return true;
 }

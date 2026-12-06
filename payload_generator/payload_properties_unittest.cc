@@ -24,7 +24,6 @@
 #include <base/files/scoped_file.h>
 #include <base/files/scoped_temp_dir.h>
 #include <base/rand_util.h>
-#include <android-base/stringprintf.h>
 #include <brillo/data_encoding.h>
 
 #include <gtest/gtest.h>
@@ -49,7 +48,7 @@ namespace chromeos_update_engine {
 // TODO(kimjae): current implementation is very specific to a static way of
 // producing a deterministic test. It would definitely be beneficial to
 // extend the |PayloadPropertiesTest::SetUp()| into a generic helper or
-// seperate class that can handle creation of different |PayloadFile|s.
+// separate class that can handle creation of different |PayloadFile|s.
 class PayloadPropertiesTest : public ::testing::Test {
  protected:
   void SetUp() override {

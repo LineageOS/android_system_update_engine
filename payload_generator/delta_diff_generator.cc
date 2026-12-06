@@ -27,7 +27,6 @@
 #include <vector>
 
 #include <base/logging.h>
-#include <base/threading/simple_thread.h>
 
 #include "update_engine/common/utils.h"
 #include "update_engine/payload_consumer/file_descriptor.h"
@@ -39,6 +38,7 @@
 #include "update_engine/payload_generator/full_update_generator.h"
 #include "update_engine/payload_generator/merge_sequence_generator.h"
 #include "update_engine/payload_generator/payload_file.h"
+#include "update_engine/payload_generator/priority_thread_pool.h"
 #include "update_engine/update_metadata.pb.h"
 
 using std::string;
@@ -50,118 +50,95 @@ namespace chromeos_update_engine {
 // bytes
 const size_t kRootFSPartitionSize = static_cast<size_t>(2) * 1024 * 1024 * 1024;
 
-class PartitionProcessor : public base::DelegateSimpleThread::Delegate {
-  bool IsDynamicPartition(const std::string& partition_name) {
-    for (const auto& group :
-         config_.target.dynamic_partition_metadata->groups()) {
-      const auto& names = group.partition_names();
-      if (std::find(names.begin(), names.end(), partition_name) !=
-          names.end()) {
-        return true;
-      }
+namespace {
+
+bool IsDynamicPartition(const PayloadGenerationConfig& config,
+                        const std::string& partition_name) {
+  for (const auto& group : config.target.dynamic_partition_metadata->groups()) {
+    const auto& names = group.partition_names();
+    if (std::find(names.begin(), names.end(), partition_name) != names.end()) {
+      return true;
     }
-    return false;
+  }
+  return false;
+}
+
+bool ProcessPartition(const PayloadGenerationConfig& config,
+                      const PartitionConfig& old_part,
+                      const PartitionConfig& new_part,
+                      BlobFileWriter* file_writer,
+                      std::vector<AnnotatedOperation>* aops,
+                      std::vector<CowMergeOperation>* cow_merge_sequence,
+                      android::snapshot::CowSizeInfo* cow_info,
+                      OperationsGenerator* strategy) {
+  LOG(INFO) << "Started an async task to process partition " << new_part.name;
+  bool success = strategy->GenerateOperations(
+      config, old_part, new_part, file_writer, aops);
+  if (!success) {
+    // ABORT the entire process, so that developer can look
+    // at recent logs and diagnose what happened
+    LOG(FATAL) << "GenerateOperations(" << old_part.name << ", "
+               << new_part.name << ") failed";
   }
 
- public:
-  explicit PartitionProcessor(
-      const PayloadGenerationConfig& config,
-      const PartitionConfig& old_part,
-      const PartitionConfig& new_part,
-      BlobFileWriter* file_writer,
-      std::vector<AnnotatedOperation>* aops,
-      std::vector<CowMergeOperation>* cow_merge_sequence,
-      android::snapshot::CowSizeInfo* cow_info,
-      std::unique_ptr<chromeos_update_engine::OperationsGenerator> strategy)
-      : config_(config),
-        old_part_(old_part),
-        new_part_(new_part),
-        file_writer_(file_writer),
-        aops_(aops),
-        cow_merge_sequence_(cow_merge_sequence),
-        cow_info_(cow_info),
-        strategy_(std::move(strategy)) {}
-  PartitionProcessor(PartitionProcessor&&) noexcept = default;
-
-  void Run() override {
-    LOG(INFO) << "Started an async task to process partition "
-              << new_part_.name;
-    bool success = strategy_->GenerateOperations(
-        config_, old_part_, new_part_, file_writer_, aops_);
-    if (!success) {
-      // ABORT the entire process, so that developer can look
-      // at recent logs and diagnose what happened
-      LOG(FATAL) << "GenerateOperations(" << old_part_.name << ", "
-                 << new_part_.name << ") failed";
+  bool snapshot_enabled =
+      config.target.dynamic_partition_metadata &&
+      config.target.dynamic_partition_metadata->snapshot_enabled();
+  if (!snapshot_enabled || !IsDynamicPartition(config, new_part.name)) {
+    return true;
+  }
+  // Skip cow size estimation if VABC isn't enabled
+  if (!config.target.dynamic_partition_metadata->vabc_enabled()) {
+    return true;
+  }
+  if (!old_part.path.empty()) {
+    auto generator = MergeSequenceGenerator::Create(*aops, new_part.name);
+    if (!generator || !generator->Generate(cow_merge_sequence)) {
+      LOG(FATAL) << "Failed to generate merge sequence";
     }
-
-    bool snapshot_enabled =
-        config_.target.dynamic_partition_metadata &&
-        config_.target.dynamic_partition_metadata->snapshot_enabled();
-    if (!snapshot_enabled || !IsDynamicPartition(new_part_.name)) {
-      return;
-    }
-    // Skip cow size estimation if VABC isn't enabled
-    if (!config_.target.dynamic_partition_metadata->vabc_enabled()) {
-      return;
-    }
-    if (!old_part_.path.empty()) {
-      auto generator = MergeSequenceGenerator::Create(*aops_, new_part_.name);
-      if (!generator || !generator->Generate(cow_merge_sequence_)) {
-        LOG(FATAL) << "Failed to generate merge sequence";
-      }
-    }
-
-    LOG(INFO) << "Estimating COW size for partition: " << new_part_.name;
-    // Need the contents of source/target image bytes when doing
-    // dry run.
-    auto target_fd = std::make_unique<EintrSafeFileDescriptor>();
-    target_fd->Open(new_part_.path.c_str(), O_RDONLY);
-
-    google::protobuf::RepeatedPtrField<InstallOperation> operations;
-
-    for (const AnnotatedOperation& aop : *aops_) {
-      *operations.Add() = aop.op;
-    }
-
-    FileDescriptorPtr source_fd = std::make_shared<EintrSafeFileDescriptor>();
-    source_fd->Open(old_part_.path.c_str(), O_RDONLY);
-
-    *cow_info_ = EstimateCowSizeInfo(
-        std::move(source_fd),
-        std::move(target_fd),
-        std::move(operations),
-        {cow_merge_sequence_->begin(), cow_merge_sequence_->end()},
-        config_.block_size,
-        config_.target.dynamic_partition_metadata->vabc_compression_param(),
-        new_part_.size,
-        old_part_.size,
-        config_.enable_vabc_xor,
-        config_.target.dynamic_partition_metadata->cow_version(),
-        config_.target.dynamic_partition_metadata->compression_factor());
-
-    // add a 1% overhead to our estimation
-    cow_info_->cow_size = cow_info_->cow_size * 1.01;
-    if (config_.target.dynamic_partition_metadata->cow_version() >= 3) {
-      cow_info_->op_count_max = std::max(int(cow_info_->op_count_max), 25);
-    }
-    // ops buffer size == 0 for v2 version of cow format
-    LOG(INFO) << "Estimated COW size for partition: " << new_part_.name << " "
-              << cow_info_->cow_size
-              << " ops buffer size: " << cow_info_->op_count_max;
   }
 
- private:
-  const PayloadGenerationConfig& config_;
-  const PartitionConfig& old_part_;
-  const PartitionConfig& new_part_;
-  BlobFileWriter* file_writer_;
-  std::vector<AnnotatedOperation>* aops_;
-  std::vector<CowMergeOperation>* cow_merge_sequence_;
-  android::snapshot::CowSizeInfo* cow_info_;
-  std::unique_ptr<chromeos_update_engine::OperationsGenerator> strategy_;
-  DISALLOW_COPY_AND_ASSIGN(PartitionProcessor);
-};
+  LOG(INFO) << "Estimating COW size for partition: " << new_part.name;
+  // Need the contents of source/target image bytes when doing
+  // dry run.
+  auto target_fd = std::make_unique<EintrSafeFileDescriptor>();
+  target_fd->Open(new_part.path.c_str(), O_RDONLY);
+
+  google::protobuf::RepeatedPtrField<InstallOperation> operations;
+
+  for (const AnnotatedOperation& aop : *aops) {
+    *operations.Add() = aop.op;
+  }
+
+  FileDescriptorPtr source_fd = std::make_shared<EintrSafeFileDescriptor>();
+  source_fd->Open(old_part.path.c_str(), O_RDONLY);
+
+  *cow_info = EstimateCowSizeInfo(
+      std::move(source_fd),
+      std::move(target_fd),
+      std::move(operations),
+      {cow_merge_sequence->begin(), cow_merge_sequence->end()},
+      config.block_size,
+      config.target.dynamic_partition_metadata->vabc_compression_param(),
+      new_part.size,
+      old_part.size,
+      config.enable_vabc_xor,
+      config.target.dynamic_partition_metadata->cow_version(),
+      config.target.dynamic_partition_metadata->compression_factor());
+
+  // add a 1% overhead to our estimation
+  cow_info->cow_size = cow_info->cow_size * 1.01;
+  if (config.target.dynamic_partition_metadata->cow_version() >= 3) {
+    cow_info->op_count_max = std::max(int(cow_info->op_count_max), 25);
+  }
+  // ops buffer size == 0 for v2 version of cow format
+  LOG(INFO) << "Estimated COW size for partition: " << new_part.name << " "
+            << cow_info->cow_size
+            << " ops buffer size: " << cow_info->op_count_max;
+  return true;
+}
+
+}  // namespace
 
 bool GenerateUpdatePayloadFile(const PayloadGenerationConfig& config,
                                const string& output_path,
@@ -184,7 +161,7 @@ bool GenerateUpdatePayloadFile(const PayloadGenerationConfig& config,
     if (config.is_delta) {
       TEST_EQ(config.source.partitions.size(), config.target.partitions.size());
     }
-    PartitionConfig empty_part("");
+    static const PartitionConfig empty_part("");
     std::vector<std::vector<AnnotatedOperation>> all_aops;
     all_aops.resize(config.target.partitions.size());
 
@@ -194,19 +171,13 @@ bool GenerateUpdatePayloadFile(const PayloadGenerationConfig& config,
     std::vector<android::snapshot::CowSizeInfo> all_cow_info(
         config.target.partitions.size());
 
-    std::vector<PartitionProcessor> partition_tasks{};
-    auto thread_count = std::min<size_t>(diff_utils::GetMaxThreads(),
-                                         config.target.partitions.size());
-    if (thread_count > config.max_threads && config.max_threads > 0) {
-      thread_count = config.max_threads;
-    }
-    if (thread_count < 1) {
-      thread_count = 1;
-    }
-    base::DelegateSimpleThreadPool thread_pool{"partition-thread-pool",
-                                               static_cast<int>(thread_count)};
-    LOG(INFO) << "Using " << thread_count << " threads to process "
+    PriorityThreadPool& thread_pool = PriorityThreadPool::GetInstance();
+
+    LOG(INFO) << "Using " << thread_pool.num_threads() << " threads to process "
               << config.target.partitions.size() << " partitions";
+
+    std::vector<PriorityThreadPool::TaskId> tasks;
+    std::vector<uint8_t> successes(config.target.partitions.size(), 0);
     for (size_t i = 0; i < config.target.partitions.size(); i++) {
       const PartitionConfig& old_part =
           config.is_delta ? config.source.partitions[i] : empty_part;
@@ -228,23 +199,23 @@ bool GenerateUpdatePayloadFile(const PayloadGenerationConfig& config,
         strategy.reset(new FullUpdateGenerator());
       }
 
-      // Generate the operations using the strategy we selected above.
-      partition_tasks.push_back(PartitionProcessor(config,
-                                                   old_part,
-                                                   new_part,
-                                                   &blob_file,
-                                                   &all_aops[i],
-                                                   &all_merge_sequences[i],
-                                                   &all_cow_info[i],
-                                                   std::move(strategy)));
+      tasks.push_back(thread_pool.AddWork(
+          [&, &success = successes[i], strategy(std::move(strategy)), i]() {
+            success = ProcessPartition(config,
+                                       old_part,
+                                       new_part,
+                                       &blob_file,
+                                       &all_aops[i],
+                                       &all_merge_sequences[i],
+                                       &all_cow_info[i],
+                                       strategy.get());
+          },
+          config.target.partitions[i].size / config.block_size));
     }
-    thread_pool.Start();
-    for (auto& processor : partition_tasks) {
-      thread_pool.AddWork(&processor);
-    }
-    thread_pool.JoinAll();
+    thread_pool.WaitAll(tasks);
 
     for (size_t i = 0; i < config.target.partitions.size(); i++) {
+      TEST_AND_RETURN_FALSE(successes[i]);
       const PartitionConfig& old_part =
           config.is_delta ? config.source.partitions[i] : empty_part;
       const PartitionConfig& new_part = config.target.partitions[i];
@@ -268,4 +239,4 @@ bool GenerateUpdatePayloadFile(const PayloadGenerationConfig& config,
   return true;
 }
 
-};  // namespace chromeos_update_engine
+}  // namespace chromeos_update_engine

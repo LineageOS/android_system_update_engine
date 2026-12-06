@@ -17,6 +17,9 @@
 #ifndef UPDATE_ENGINE_PAYLOAD_CONSUMER_INSTALL_PLAN_H_
 #define UPDATE_ENGINE_PAYLOAD_CONSUMER_INSTALL_PLAN_H_
 
+#include <string>
+#include <vector>
+
 #include <android-base/macros.h>
 #include <brillo/secure_blob.h>
 
@@ -71,7 +74,6 @@ struct InstallPlan {
 
   bool is_resume{false};
   bool vabc_none{false};
-  bool disable_vabc{false};
   std::string download_url;  // url to download from
 
   struct Payload {
@@ -97,7 +99,7 @@ struct InstallPlan {
              app_id == that.app_id;
     }
   };
-  std::vector<Payload> payloads;
+  Payload payload;
 
   // The partition slots used for the update.
   BootControlInterface::Slot source_slot{BootControlInterface::kInvalidSlot};
@@ -159,8 +161,7 @@ struct InstallPlan {
   };
   std::vector<Partition> partitions;
 
-  // True if payload hash checks are mandatory based on the system state and
-  // the Omaha response.
+  // True if payload hash checks are mandatory.
   bool hash_checks_mandatory{false};
 
   // True if Powerwash is required on reboot after applying the payload.

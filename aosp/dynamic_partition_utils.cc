@@ -18,7 +18,6 @@
 
 #include <vector>
 
-#include <android-base/strings.h>
 #include <base/logging.h>
 
 using android::fs_mgr::MetadataBuilder;
@@ -29,7 +28,7 @@ void DeleteGroupsWithSuffix(MetadataBuilder* builder,
                             const std::string& suffix) {
   std::vector<std::string> groups = builder->ListGroups();
   for (const auto& group_name : groups) {
-    if (android::base::EndsWith(group_name, suffix)) {
+    if (group_name.ends_with(suffix)) {
       LOG(INFO) << "Removing group " << group_name;
       builder->RemoveGroupAndPartitions(group_name);
     }
