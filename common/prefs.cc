@@ -52,6 +52,37 @@ void DeleteEmptyDirectories(const base::FilePath& path) {
   }
 }
 
+// Hard links the prefs in |source| into |destination| and syncs every new
+// directory. Leftover "*.tmp" files are not prefs: WriteStringToFileAtomic()
+// reopens them with O_TRUNC, which would also change a linked file in |source|.
+bool LinkPrefsDirectory(const std::filesystem::path& source,
+                        const std::filesystem::path& destination) {
+  std::error_code e;
+  std::filesystem::create_directory(destination, e);
+  if (e) {
+    return false;
+  }
+  for (const auto& entry : std::filesystem::directory_iterator(source, e)) {
+    const auto type = entry.symlink_status(e).type();
+    if (e) {
+      return false;
+    }
+    const auto target = destination / entry.path().filename();
+    if (type == std::filesystem::file_type::directory) {
+      if (!LinkPrefsDirectory(entry.path(), target)) {
+        return false;
+      }
+    } else if (type == std::filesystem::file_type::regular &&
+               entry.path().extension() != ".tmp") {
+      std::filesystem::create_hard_link(entry.path(), target, e);
+      if (e) {
+        return false;
+      }
+    }
+  }
+  return !e && utils::Fsync(destination.c_str());
+}
+
 }  // namespace
 
 bool PrefsBase::GetString(const std::string_view key, string* value) const {
@@ -199,6 +230,15 @@ bool Prefs::FileStorage::CreateTemporaryPrefs() {
     LOG(ERROR) << "prefs directory does not exist: " << source_directory;
     return false;
   }
+  // Prefs are synced and replaced, never modified, by
+  // WriteStringToFileAtomic(), so hard links can share their synced data and
+  // only the new directories need syncing, instead of every file on each
+  // checkpoint, which is slow on rotational storage.
+  if (LinkPrefsDirectory(source_directory, destination_directory)) {
+    return true;
+  }
+  LOG(WARNING) << "failed to link prefs to prefs_tmp, copying instead";
+  DeleteTemporaryPrefs();
   std::error_code e;
   std::filesystem::copy(source_directory,
                         destination_directory,
